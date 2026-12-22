@@ -1,5 +1,12 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Carte des essences en R (portage de `essences_alphaearth.py` : `entrainer`,
+  `predire`, `produits`, et de `verifier_carte.py`) :
+  `aef_merge_classes()`, `aef_species_model()`, `aef_dimension_importance()`,
+  `aef_predict_species()`, `aef_read_species_map()`, `aef_species_products()`
+  (cartes brute, de confiance et lissée, polygones, synthèse par parcelle,
+  styles QGIS), `aef_check_species_map()` (BD Forêt, OSO, confiance). Sur une
+  carte de la chaîne Python, produits et contrôles identiques.
 - `aef_extract()` : embedding moyen par polygone, par blocs, sans mosaïque
   nationale.
 - `pureforest_patches()` : patchs PureForest (IGN) avec leur essence, leur

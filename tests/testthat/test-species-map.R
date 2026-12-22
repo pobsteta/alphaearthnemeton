@@ -1,0 +1,103 @@
+# Donnees simulees, aucun reseau. Utilise .tuile(), .index(), .aoi_dans() de helper-aef.R.
+
+# Trois classes lisibles sur A00 et A01 : feuillu si A00 < 0, sinon deux resineux.
+.jeu <- function(n = 300, seed = 2) {
+  v <- .vecteurs_unitaires(n, 4, seed)
+  d <- as.data.frame(v)
+  names(d) <- sprintf("A%02d", 0:3)
+  cl <- ifelse(d$A00 < 0, "Beech", ifelse(d$A01 < 0, "Larch", "Spruce"))
+  d$class <- factor(cl, levels = c("Beech", "Larch", "Spruce"))
+  d$conifer <- d$class != "Beech"
+  d$forest <- paste0("f", rep_len(1:30, n))
+  d
+}
+
+test_that("aef_merge_classes merges, drops and reorders", {
+  d <- .jeu()
+  expect_message(m <- aef_merge_classes(d, merge = list(Conifers = c("larch", "Spruce"))),
+                 "merged")
+  expect_equal(levels(m$class), c("Beech", "Conifers"))
+  expect_message(m <- aef_merge_classes(d, exclude = "Larch"), "dropped")
+  expect_false("Larch" %in% m$class)
+  expect_error(aef_merge_classes(d, exclude = "Oak"), "Unknown")
+  expect_warning(suppressMessages(aef_merge_classes(d, merge = list(Mix = c("Beech", "Larch")))),
+                 "broadleaves and conifers")
+})
+
+test_that("aef_species_model learns, and the importance points at A00 and A01", {
+  d <- .jeu(600)
+  m <- aef_species_model(d, trees = 100)
+  expect_s3_class(m, "aef_species_model")
+  expect_equal(m$classes, c("Beech", "Larch", "Spruce"))
+  expect_equal(unname(m$conifer), c(FALSE, TRUE, TRUE))
+  neuf <- .jeu(300, seed = 3)
+  p <- m$classes[max.col(.probas(m, neuf), "first")]
+  expect_gt(mean(p == neuf$class), 0.85)
+  imp <- aef_dimension_importance(m, neuf, repeats = 2)
+  expect_setequal(imp$dimension[1:2], c("A00", "A01"))
+  expect_equal(sum(imp$rf), 1)
+  expect_true(all(c("loss_beech", "gap_spruce") %in% names(imp)))
+  expect_lt(imp$gap_beech[imp$dimension == "A00"], 0)
+})
+
+test_that("map, products and checks run end to end on simulated tiles", {
+  withr::with_tempdir({
+    idx <- .index(.tuile(".", "a.tif", 400000, 5400000), 2024L)
+    m <- aef_species_model(.jeu(600), trees = 50)
+    aoi <- .aoi_dans(400050, 5400050, 300)
+    foret <- sf::st_sf(code_tfv = c("FF1-00", "LA4"),
+                       geometry = c(sf::st_buffer(sf::st_centroid(aoi), 120),
+                                    sf::st_buffer(sf::st_centroid(aoi), 400)))
+    carte <- suppressMessages(aef_predict_species(m, aoi, 2024, forest = foret,
+                                                  index = idx, cache_dir = "c"))
+    expect_equal(names(carte), c("class", "confidence"))
+    cl <- terra::values(carte$class, mat = FALSE)
+    expect_true(any(!is.na(cl)))
+    expect_true(all(cl %in% c(0:2, NA)))
+    # Seul le disque de 120 m est de la foret (LA4 exclu).
+    expect_lt(sum(!is.na(cl)) * 100, pi * 130^2)
+    expect_gt(sum(!is.na(cl)) * 100, pi * 110^2)
+    conf <- terra::values(carte$confidence, mat = FALSE)
+    expect_true(all(conf[!is.na(cl)] >= 33 & conf[!is.na(cl)] <= 100))
+
+    # Les pixels predits sont bien ceux du modele.
+    emb <- suppressMessages(aef_fetch(aoi, 2024, index = idx, cache_dir = "c"))
+    i <- which(!is.na(cl))[1:20]
+    v <- as.data.frame(terra::values(emb)[i, , drop = FALSE])
+    expect_equal(cl[i], max.col(.probas(m, v), "first") - 1L)
+
+    parc <- sf::st_sf(id = 1:2, geometry = sf::st_make_grid(aoi, n = c(2, 1)))
+    res <- suppressMessages(aef_species_products(carte, parc, "out", window = 3, min_area = 0.05))
+    f <- list.files("out")
+    expect_true(all(c("essences_2024_l93.tif", "confiance_2024_l93.tif",
+                      "essences_2024_lissee_l93.tif", "essences_2024_polygones.gpkg",
+                      "parcelles_essences_2024.gpkg", "produits.json", "LISEZMOI.txt",
+                      "essences_2024_l93.qml") %in% f))
+    relue <- aef_read_species_map("out/essences_2024_l93.tif")
+    expect_equal(terra::levels(relue$class)[[1]]$class, m$classes)
+    expect_equal(sum(!is.na(terra::values(relue$class))), sum(!is.na(cl)))
+    p <- sf::st_read("out/parcelles_essences_2024.gpkg", quiet = TRUE)
+    expect_equal(sum(p$surface_classee_ha), sum(!is.na(cl)) * 0.01, tolerance = 1e-6)
+    ha <- p[, grep("^ha_", names(p))]
+    expect_equal(unname(rowSums(sf::st_drop_geometry(ha))), p$surface_classee_ha, tolerance = 1e-6)
+    expect_equal(sum(res$polygons$surface_ha), sum(!is.na(cl)) * 0.01, tolerance = 0.01)
+
+    oso <- terra::rast(carte)
+    terra::values(oso) <- 16L
+    ch <- aef_check_species_map(relue, bdforet = sf::st_sf(tfv = "For\u00eat ferm\u00e9e", geometry = sf::st_geometry(foret[1, ])),
+                                oso = oso)
+    expect_equal(ch$bdforet$TOTAL[ch$bdforet$tfv == "TOTAL"], sum(!is.na(cl)) * 0.01, tolerance = 0.05)
+    expect_equal(sum(ch$oso_agreement$surface_ha), sum(!is.na(cl)) * 0.01, tolerance = 0.05)
+    expect_equal(sum(ch$confidence$surface_ha), sum(!is.na(cl)) * 0.01, tolerance = 0.05)
+  })
+})
+
+test_that("the majority filter keeps ties and ignores empty pixels", {
+  v <- c(1, 1, 1,
+         1, 2, 1,
+         NA, 1, 2)
+  out <- .majoritaire(v, 3, 3, 3)
+  expect_equal(out[5], 1)
+  expect_true(is.na(out[7]))
+  expect_equal(.majoritaire(v, 3, 3, 1), v)
+})
