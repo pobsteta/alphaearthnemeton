@@ -4,6 +4,9 @@ Scripts autonomes (Linux, Python 3) qui exploitent les embeddings annuels AlphaE
 (64 dimensions, 10 m). Ils ne dépendent pas du paquet R et s'installent seuls : le
 lanceur crée son environnement Python dans `essences_aef/venv` au premier passage.
 
+La même chaîne existe en R, sans Python, dans le paquet : voir
+`essences_alphaearth.R` dans ce dossier et le README du paquet.
+
 Les six fichiers doivent rester dans le même dossier. Tout passe par le lanceur :
 
     ./essences_alphaearth.sh <étape>

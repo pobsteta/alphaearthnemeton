@@ -47,6 +47,34 @@ images, ni LiDAR. Le protocole `official` (apprentissage sur `train`, score sur
 `test`) est celui de MAESTRO ; `forest_cv` valide par forêt sur tout le jeu.
 Comparer les `bacc`, pas les exactitudes globales : les chênes dominent le test.
 
+## Carte des essences, coupes rases et feux
+
+La chaîne des scripts Python de `inst/scripts/` est portée en R, rapports PDF
+compris (Typst, fourni par Quarto : aucune installation LaTeX).
+
+| Étape | Fonctions |
+|---|---|
+| Étiquettes BD Forêt V2 autour de la zone (filtre OSO) | `bdforet_fetch()`, `bdforet_labels()` |
+| Extraction, modèle, validation | `aef_extract()`, `aef_merge_classes()`, `aef_species_model()`, `aef_rf_benchmark()`, `aef_dimension_importance()` |
+| Carte à 10 m et produits (carte lissée, polygones, parcelles, styles QGIS) | `aef_predict_species()`, `aef_species_products()` |
+| Contrôle (BD Forêt, OSO) | `aef_check_species_map()` |
+| Rapport PDF, fiches par UGF avec orthophotos IGN | `aef_species_report()`, `aef_ugf_sheets()` |
+| Coupes rases et feux (EFFIS, BDIFF), rapport | `effis_fires()`, `bdiff_fires()`, `aef_disturbances()`, `aef_disturbance_report()` |
+
+Lanceur en ligne de commande, équivalent de `essences_alphaearth.sh` :
+
+```sh
+S=$(Rscript -e 'cat(system.file("scripts/essences_alphaearth.R", package = "alphaearthnemeton"))')
+Rscript "$S" carte zone=ma_foret.gpkg annee=2024
+Rscript "$S" fiches zone=.../data/parcels.gpkg annee=2024
+Rscript "$S" zone centre=4.957,47.268 rayon_km=3 nom=couchey
+Rscript "$S" perturbations zone=couchey.gpkg annees=2024,2025
+```
+
+Vérifié contre les scripts Python sur les mêmes données : carte, produits et
+contrôle identiques (parcelles 2024), fiches UGF identiques (50 UGF),
+perturbations de Velars 2019-2021 identiques (seuils, taches, feux, BDIFF).
+
 ## Accès
 
 Google déclare le bucket en « requester pays » ; les requêtes anonymes étaient

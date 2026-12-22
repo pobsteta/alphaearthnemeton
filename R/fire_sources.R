@@ -232,7 +232,7 @@ bdiff_fires <- function(aoi, years, buffer = 0, files = NULL,
   debut <- which(grepl("INSEE", toupper(lignes)) & grepl(";", lignes))[1]
   if (is.na(debut)) cli::cli_abort("BDIFF header not found (a {.val Code INSEE} column and semicolons expected).")
   t <- utils::read.csv(text = lignes[debut:length(lignes)], sep = ";", colClasses = "character",
-                       check.names = FALSE, encoding = "UTF-8")
+                       check.names = FALSE, encoding = "UTF-8", row.names = NULL)
   noms <- stats::setNames(names(t), .nom_colonne(names(t)))
   col <- function(...) {
     for (d in c(...)) {

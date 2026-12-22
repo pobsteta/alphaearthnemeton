@@ -195,7 +195,7 @@ aef_disturbance_report <- function(dir, file, aoi, forest = NULL, zone_name = "z
         }
       }
       graphics::par(mar = c(0, 0, 0, 0))
-      plot.new()
+      graphics::plot.new()
       lab <- c(.MILIEUX$nom[presents + 1], "Hors BD For\u00eat (cultures, b\u00e2ti...)", rev(natures))
       fil <- c(.teinte_milieu(presents), "#f4f4f4", .couleur_nature(rev(natures)))
       bor <- c(rep(NA, length(presents)), .AXE, rep(.ENCRE, length(natures)))

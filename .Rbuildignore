@@ -1,3 +1,5 @@
 ^\.github$
 ^LICENSE\.md$
 ^CLAUDE\.md$
+^data$
+^\.claude$

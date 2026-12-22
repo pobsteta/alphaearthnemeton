@@ -1,0 +1,150 @@
+#!/usr/bin/env Rscript
+# Carte des essences forestieres a 10 m et perturbations, avec les embeddings
+# AlphaEarth : equivalent R de essences_alphaearth.sh (sans Python).
+#
+#   Rscript essences_alphaearth.R carte zone=ma_foret.gpkg annee=2024
+#   Rscript essences_alphaearth.R carte zone=ma_foret.gpkg annee=2024 \
+#     fusions="Pins=Pin sylvestre+Pin laricio ou pin noir" exclues="Autre feuillu"
+#   Rscript essences_alphaearth.R fiches zone=.../data/parcels.gpkg annee=2024
+#   Rscript essences_alphaearth.R zone centre=4.957,47.268 rayon_km=3 nom=couchey
+#   Rscript essences_alphaearth.R perturbations zone=couchey.gpkg annees=2024,2025
+#
+# Etapes :
+#   carte          etiquettes BD Foret V2 autour de la zone (source=bdforet, defaut)
+#                  ou placettes PureForest (source=pureforest, table
+#                  embeddings_<annee>.rds de reference_rf_pureforest.R),
+#                  modele, validation, carte, produits, controle et rapport PDF
+#   fiches         une page par UGF avec orthophotos et dates de vol IGN
+#   zone           ecrit un carre autour d'un point (<nom>.gpkg)
+#   perturbations  coupes rases et feux d'une annee a l'autre, rapport PDF
+# Les resultats vont dans travail= (defaut : ./essences_aef).
+
+library(alphaearthnemeton)
+
+etape <- commandArgs(trailingOnly = TRUE)[1]
+args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "bdforet",
+             rayon_km = "30", exclusion_m = "500", bloc_km = "5", arbres = "500",
+             fusions = "", exclues = "", codes_exclus = "LA4,LA6", masque = "oui",
+             fenetre = "3", surface_min_ha = "0.5", oso = "", pureforest = "data/rf_pureforest",
+             ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
+             centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
+             surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
+             max_fiches = "30")
+etapes <- c("carte", "fiches", "zone", "perturbations")
+if (is.na(etape) || !etape %in% etapes) {
+  stop("Premiere valeur attendue : une etape parmi ", paste(etapes, collapse = ", "), ".")
+}
+for (a in strsplit(commandArgs(trailingOnly = TRUE)[-1], "=", fixed = TRUE)) {
+  if (length(a) < 2 || !a[1] %in% names(args)) {
+    stop("Argument inconnu : ", paste(a, collapse = "="), ". Attendus : ",
+         paste(names(args), collapse = ", "))
+  }
+  args[[a[1]]] <- paste(a[-1], collapse = "=")
+}
+oui <- function(x) tolower(x) %in% c("oui", "yes", "true", "1")
+liste <- function(x) if (nzchar(x)) trimws(strsplit(x, ",")[[1]]) else character()
+annee <- as.integer(args$annee)
+codes <- setdiff(liste(args$codes_exclus), "AUCUN")
+dir.create(args$travail, recursive = TRUE, showWarnings = FALSE)
+lire_zone <- function() {
+  if (!nzchar(args$zone) || !file.exists(args$zone)) stop("zone= : fichier vecteur de la zone introuvable.")
+  sf::st_read(args$zone, quiet = TRUE)
+}
+nom_zone <- tools::file_path_sans_ext(basename(args$zone))
+options(timeout = max(600, getOption("timeout")))
+
+if (etape == "zone") {
+  c0 <- as.numeric(liste(args$centre))
+  if (length(c0) != 2) stop("centre= : longitude,latitude en degres decimaux.")
+  z <- aef_zone(c0[1], c0[2], radius_km = as.numeric(args$rayon_km), name = args$nom)
+  f <- paste0(args$nom, ".gpkg")
+  sf::st_write(z, f, delete_dsn = TRUE, quiet = TRUE)
+  message("Zone ecrite : ", f)
+}
+
+if (etape == "carte") {
+  zone <- lire_zone()
+  dossier <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee))
+  dir.create(dossier, recursive = TRUE, showWarnings = FALSE)
+  rds <- function(n) file.path(dossier, paste0(n, ".rds"))
+  garde <- function(n, expr) {
+    if (file.exists(rds(n))) return(readRDS(rds(n)))
+    x <- expr
+    saveRDS(x, rds(n))
+    x
+  }
+  oso <- if (nzchar(args$oso)) args$oso else path.expand("~/.local/share/nemeton/cache/oso/oso.tif")
+  if (!file.exists(oso)) oso <- NULL
+  masque <- if (oui(args$masque)) garde("bdforet_zone", bdforet_fetch(zone)) else NULL
+
+  if (args$source == "bdforet") {
+    region <- garde("bdforet_region", bdforet_fetch(zone, buffer = 1000 * as.numeric(args$rayon_km)))
+    etiq <- garde("etiquettes", bdforet_labels(region, aoi = zone, exclusion = as.numeric(args$exclusion_m),
+                                               oso = oso, exclude_codes = codes,
+                                               block_km = as.numeric(args$bloc_km)))
+    emb <- garde(paste0("embeddings_", annee), aef_extract(etiq, year = annee))
+    donnees <- cbind(sf::st_drop_geometry(etiq), emb)
+  } else {
+    f <- file.path(args$pureforest, sprintf("embeddings_%s.rds", annee))
+    if (!file.exists(f)) stop(f, " absent : lancez d'abord reference_rf_pureforest.R annee=", annee)
+    donnees <- readRDS(f)
+    etiq <- NULL
+  }
+  fus <- list()
+  for (r in liste(gsub(";", ",", args$fusions))) {
+    m <- strsplit(r, "=", fixed = TRUE)[[1]]
+    fus[[trimws(m[1])]] <- trimws(strsplit(m[2], "+", fixed = TRUE)[[1]])
+  }
+  donnees <- aef_merge_classes(donnees, merge = fus, exclude = liste(args$exclues))
+  bench <- garde("validation", aef_rf_benchmark(donnees, trees = as.integer(args$arbres)))
+  print(bench$summary)
+  modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres)))
+  imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ]))
+  carte <- aef_predict_species(modele, zone, annee, forest = masque, exclude_codes = codes)
+  prod <- file.path(dossier, "livrables")
+  aef_species_products(carte, zone, prod, window = as.integer(args$fenetre),
+                       min_area = as.numeric(args$surface_min_ha))
+  ctrl <- aef_check_species_map(file.path(prod, sprintf("essences_%s_l93.tif", annee)),
+                                bdforet = masque, oso = oso)
+  aef_species_report(prod, file.path(prod, sprintf("rapport_essences_%s_%s.pdf", nom_zone, annee)),
+                     zone_name = nom_zone, source = args$source, model = modele, benchmark = bench,
+                     importance = imp, training = donnees, labels = etiq, check = ctrl,
+                     settings = list(radius_km = as.numeric(args$rayon_km),
+                                     exclusion_m = as.numeric(args$exclusion_m),
+                                     block_km = as.numeric(args$bloc_km),
+                                     merges = vapply(names(fus), function(n) paste(paste(fus[[n]], collapse = " + "), "->", n), "")))
+}
+
+if (etape == "fiches") {
+  prod <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee), "livrables")
+  if (!file.exists(file.path(prod, "produits.json"))) stop(prod, " : lancez d'abord l'etape carte.")
+  aef_ugf_sheets(prod, file.path(prod, sprintf("fiches_ugf_%s_%s.pdf", nom_zone, annee)),
+                 units = if (nzchar(args$ugf)) args$ugf else args$zone,
+                 column = if (nzchar(args$colonne_ugf)) args$colonne_ugf else NULL,
+                 ign = oui(args$ign), separate = oui(args$separees), zone_name = nom_zone)
+}
+
+if (etape == "perturbations") {
+  zone <- lire_zone()
+  ans <- as.integer(liste(args$annees))
+  if (length(ans) < 2) ans <- c(annee - 1L, annee)
+  dossier <- file.path(args$travail, paste0("perturbations_", nom_zone))
+  foret <- if (oui(args$masque)) bdforet_fetch(zone) else NULL
+  feux <- tryCatch(list(effis_fires(zone)), error = function(e) {
+    message("EFFIS indisponible : ", conditionMessage(e))
+    list()
+  })
+  if (nzchar(args$feux)) feux <- c(feux, list(sf::st_read(args$feux, quiet = TRUE)))
+  bd <- if (oui(args$bdiff)) tryCatch(bdiff_fires(zone, years = ans), error = function(e) {
+    message("BDIFF indisponible : ", conditionMessage(e))
+    NULL
+  })
+  seuil <- if (args$seuil %in% c("z", "fire", "feu")) sub("feu", "fire", args$seuil) else as.numeric(args$seuil)
+  aef_disturbances(zone, ans, forest = foret, exclude_codes = codes, fires = feux,
+                   cuts = if (nzchar(args$coupes)) sf::st_read(args$coupes, quiet = TRUE),
+                   bdiff = bd, threshold = seuil, z = as.numeric(args$z),
+                   min_area = as.numeric(args$surface_min_perturbation_ha), dir = dossier)
+  aef_disturbance_report(dossier, file.path(dossier, sprintf("perturbations_%s.pdf", nom_zone)), zone,
+                         forest = foret, zone_name = nom_zone, ign = oui(args$ign),
+                         max_sheets = as.integer(args$max_fiches))
+}
