@@ -89,6 +89,11 @@ test_that("map, products and checks run end to end on simulated tiles", {
     expect_equal(ch$bdforet$TOTAL[ch$bdforet$tfv == "TOTAL"], sum(!is.na(cl)) * 0.01, tolerance = 0.05)
     expect_equal(sum(ch$oso_agreement$surface_ha), sum(!is.na(cl)) * 0.01, tolerance = 0.05)
     expect_equal(sum(ch$confidence$surface_ha), sum(!is.na(cl)) * 0.01, tolerance = 0.05)
+
+    skip_if(!nzchar(Sys.which("typst")) && !nzchar(Sys.which("quarto")), "no Typst for the report")
+    suppressMessages(aef_species_report("out", "rapport.pdf", zone_name = "test", model = m,
+                                        check = ch, training = .jeu(600)))
+    expect_gt(file.size("rapport.pdf"), 10000)
   })
 })
 

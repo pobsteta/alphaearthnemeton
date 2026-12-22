@@ -7,6 +7,9 @@
   (cartes brute, de confiance et lissée, polygones, synthèse par parcelle,
   styles QGIS), `aef_check_species_map()` (BD Forêt, OSO, confiance). Sur une
   carte de la chaîne Python, produits et contrôles identiques.
+- Rapports PDF sans LaTeX : Typst (celui de Quarto, ou un `typst` installé).
+  `aef_species_report()` : portage de `rapport_pdf.py` (méthode, étiquettes,
+  validation, dimensions, cartes, parcelles, contrôles, limites, fichiers).
 - Coupes rases et feux (portage de `perturbations_alphaearth.py` : `zone`,
   `feux`, `bdiff`, `detecter`) : `aef_zone()`, `effis_fires()` (shapefile
   zippé, CRS forcé à WGS84, comme firexpovulnR), `bdiff_fires()` (export
