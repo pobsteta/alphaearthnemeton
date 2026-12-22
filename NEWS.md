@@ -7,6 +7,13 @@
   (cartes brute, de confiance et lissée, polygones, synthèse par parcelle,
   styles QGIS), `aef_check_species_map()` (BD Forêt, OSO, confiance). Sur une
   carte de la chaîne Python, produits et contrôles identiques.
+- Coupes rases et feux (portage de `perturbations_alphaearth.py` : `zone`,
+  `feux`, `bdiff`, `detecter`) : `aef_zone()`, `effis_fires()` (shapefile
+  zippé, CRS forcé à WGS84, comme firexpovulnR), `bdiff_fires()` (export
+  annuel de la BDIFF, localisation à la commune), `aef_disturbances()`
+  (distance cosinus d'une année à l'autre, seuil robuste ou réglé sur un feu,
+  taches nommées feu / coupe rase / autre changement, rattachement BDIFF).
+  Sur Velars-sur-Ouche 2019-2021 : résultats identiques à la chaîne Python.
 - BD Forêt V2 (portage des sous-commandes `bdforet` et `etiquettes`) :
   `bdforet_fetch()` (WFS de la Géoplateforme, dalles recoupées quand le
   serveur plafonne) et `bdforet_labels()` (points d'apprentissage dans les

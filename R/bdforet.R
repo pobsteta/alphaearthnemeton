@@ -69,6 +69,7 @@ bdforet_fetch <- function(aoi, buffer = 50, tile_km = 10, limit = 5000,
 }
 
 .boite <- function(b) {
+  b <- unname(as.numeric(b))
   sf::st_as_sfc(sf::st_bbox(c(xmin = b[1], ymin = b[2], xmax = b[3], ymax = b[4]),
                             crs = sf::st_crs(2154)))
 }
