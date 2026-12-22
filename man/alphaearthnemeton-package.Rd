@@ -24,7 +24,7 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Pascal Obstétar \email{pascal.obstetar@gmail.com}
+\strong{Maintainer}: Pascal Obst<c3><a9>tar \email{pascal.obstetar@gmail.com}
 
 }
 \keyword{internal}
