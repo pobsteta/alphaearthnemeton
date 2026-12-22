@@ -32,6 +32,21 @@ res <- nemeton::indicateur_n5_distance_reference(units, emb,
 Mesure du 2026-11-05 : 2 × 2 km près de Dabo, années 2023 et 2024, 52 s ;
 même appel ensuite : 4 s (cache).
 
+## Référence essences : random forest sur PureForest
+
+Score de référence, sans GPU, à comparer à MAESTRO (`maestronemeton`) :
+
+```sh
+S=$(Rscript -e 'cat(system.file("scripts/reference_rf_pureforest.R", package = "alphaearthnemeton"))')
+Rscript "$S" sortie=data/rf_pureforest essai=TRUE   # vérifier la chaîne
+Rscript "$S" sortie=data/rf_pureforest annee=2023   # calcul complet
+```
+
+Seules les métadonnées de PureForest sont téléchargées (environ 50 Mo) : ni
+images, ni LiDAR. Le protocole `official` (apprentissage sur `train`, score sur
+`test`) est celui de MAESTRO ; `forest_cv` valide par forêt sur tout le jeu.
+Comparer les `bacc`, pas les exactitudes globales : les chênes dominent le test.
+
 ## Accès
 
 Google déclare le bucket en « requester pays » ; les requêtes anonymes étaient

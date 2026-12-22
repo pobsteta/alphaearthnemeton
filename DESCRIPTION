@@ -1,6 +1,6 @@
 Package: alphaearthnemeton
 Title: AlphaEarth Foundations Satellite Embeddings for 'nemeton'
-Version: 2026.11.1
+Version: 2026.11.1.9000
 Authors@R:
     person("Pascal", "Obstétar", , "pascal.obstetar@gmail.com", role = c("aut", "cre"))
 Description: Fetches the annual AlphaEarth Foundations Satellite Embedding
@@ -16,9 +16,12 @@ Depends:
 Imports:
     cli,
     sf (>= 1.0-0),
+    stats,
     terra (>= 1.7-0),
-    tools
+    tools,
+    utils
 Suggests:
+    ranger,
     testthat (>= 3.0.0),
     withr
 Config/testthat/edition: 3
