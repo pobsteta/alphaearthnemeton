@@ -22,7 +22,8 @@ aef_predict_species(
 
 \item{year}{One year.}
 
-\item{forest}{Optional sf polygons of the forest (for instance BD Foret V2).}
+\item{forest}{Optional sf polygons of the forest, for instance BD Foret V2
+from \code{\link[=bdforet_fetch]{bdforet_fetch()}}.}
 
 \item{exclude_codes}{Codes of the \code{code_tfv} column of \code{forest} that are
 not forest. Default: heath (\code{LA4}) and herbaceous formation (\code{LA6}).}

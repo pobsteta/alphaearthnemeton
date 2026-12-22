@@ -207,7 +207,8 @@ aef_dimension_importance <- function(model, data, repeats = 3, seed = 1) {
 #' @param model An [aef_species_model()].
 #' @param aoi sf polygons of the area to map, any CRS.
 #' @param year One year.
-#' @param forest Optional sf polygons of the forest (for instance BD Foret V2).
+#' @param forest Optional sf polygons of the forest, for instance BD Foret V2
+#'   from [bdforet_fetch()].
 #' @param exclude_codes Codes of the `code_tfv` column of `forest` that are
 #'   not forest. Default: heath (`LA4`) and herbaceous formation (`LA6`).
 #' @param crs Target CRS, see [aef_fetch()].

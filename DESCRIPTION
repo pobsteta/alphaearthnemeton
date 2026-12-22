@@ -23,6 +23,7 @@ Imports:
     tools,
     utils
 Suggests:
+    httr2,
     ranger,
     testthat (>= 3.0.0),
     withr

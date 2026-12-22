@@ -7,6 +7,11 @@
   (cartes brute, de confiance et lissée, polygones, synthèse par parcelle,
   styles QGIS), `aef_check_species_map()` (BD Forêt, OSO, confiance). Sur une
   carte de la chaîne Python, produits et contrôles identiques.
+- BD Forêt V2 (portage des sous-commandes `bdforet` et `etiquettes`) :
+  `bdforet_fetch()` (WFS de la Géoplateforme, dalles recoupées quand le
+  serveur plafonne) et `bdforet_labels()` (points d'apprentissage dans les
+  postes mono-essence, filtre OSO, blocs spatiaux pour la validation).
+  `aef_extract()` accepte aussi des points.
 - `aef_extract()` : embedding moyen par polygone, par blocs, sans mosaïque
   nationale.
 - `pureforest_patches()` : patchs PureForest (IGN) avec leur essence, leur

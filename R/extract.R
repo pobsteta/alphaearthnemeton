@@ -6,7 +6,8 @@
 #' mosaic. Every block goes through [aef_fetch()] and its cache: after an
 #' interruption, a second call resumes where the first one stopped.
 #'
-#' @param units sf polygons, any CRS.
+#' @param units sf polygons or points, any CRS. A point takes the value of
+#'   the pixel it falls in.
 #' @param year One year.
 #' @param inner_buffer Metres removed from the edge of each polygon before
 #'   selecting pixels, to limit the influence of the neighbourhood. A polygon
@@ -25,28 +26,34 @@ aef_extract <- function(units, year, inner_buffer = 10, block = 5000,
   if (length(year) != 1L) cli::cli_abort("{.arg year} must be a single year.")
   if (!nrow(units)) cli::cli_abort("{.arg units} is empty.")
   geom <- sf::st_transform(sf::st_geometry(units), 2154)
-  if (!all(sf::st_dimension(geom) == 2)) {
-    cli::cli_abort("{.arg units} must contain polygons only.")
+  dims <- unique(sf::st_dimension(geom))
+  if (length(dims) != 1L || !dims %in% c(0L, 2L)) {
+    cli::cli_abort("{.arg units} must contain polygons only, or points only.")
   }
 
   if (is.null(index)) index <- aef_index(sf::st_bbox(geom), years = year)
 
-  coeur <- sf::st_buffer(geom, -inner_buffer)
-  vide <- sf::st_is_empty(coeur)
-  coeur[vide] <- geom[vide]
+  coeur <- geom
+  if (dims == 2L && inner_buffer > 0) {
+    coeur <- sf::st_buffer(geom, -inner_buffer)
+    vide <- sf::st_is_empty(coeur)
+    coeur[vide] <- geom[vide]
+  }
 
   xy <- sf::st_coordinates(sf::st_centroid(geom))
   blocs <- split(seq_along(geom),
                  paste(floor(xy[, 1] / block), floor(xy[, 2] / block)))
 
+  nature <- if (dims == 0L) "point" else "polygon"
   morceaux <- vector("list", length(blocs))
   erreurs <- character()
   for (b in seq_along(blocs)) {
     i <- blocs[[b]]
-    cli::cli_alert_info("Block {b}/{length(blocs)}: {length(i)} polygon{?s}")
+    cli::cli_alert_info("Block {b}/{length(blocs)}: {length(i)} {nature}{ifelse(length(i) > 1, 's', '')}")
     morceaux[[b]] <- tryCatch(
       .aef_moyennes(aef_fetch(geom[i], years = year, cache_dir = cache_dir,
-                              index = index), coeur[i]),
+                              index = index, buffer = if (dims == 0L) 10 else 0),
+                    coeur[i]),
       error = function(e) {
         erreurs <<- c(erreurs, conditionMessage(e))
         NULL

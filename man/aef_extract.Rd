@@ -14,7 +14,8 @@ aef_extract(
 )
 }
 \arguments{
-\item{units}{sf polygons, any CRS.}
+\item{units}{sf polygons or points, any CRS. A point takes the value of
+the pixel it falls in.}
 
 \item{year}{One year.}
 
