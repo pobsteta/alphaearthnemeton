@@ -94,6 +94,13 @@ test_that("map, products and checks run end to end on simulated tiles", {
     suppressMessages(aef_species_report("out", "rapport.pdf", zone_name = "test", model = m,
                                         check = ch, training = .jeu(600)))
     expect_gt(file.size("rapport.pdf"), 10000)
+
+    parc$ug_id <- c("a", "b")
+    u <- suppressMessages(aef_ugf_sheets("out", "fiches.pdf", parc, ign = FALSE, zone_name = "test"))
+    expect_equal(sort(u$ugf), c("a", "b"))
+    expect_equal(sum(u$surface_classee_ha), sum(res$parcels$surface_classee_ha), tolerance = 1e-6)
+    expect_true(file.exists("out/ugf_essences_2024.gpkg"))
+    expect_gt(file.size("fiches.pdf"), 10000)
   })
 })
 

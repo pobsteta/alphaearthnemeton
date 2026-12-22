@@ -10,6 +10,9 @@
 - Rapports PDF sans LaTeX : Typst (celui de Quarto, ou un `typst` installé).
   `aef_species_report()` : portage de `rapport_pdf.py` (méthode, étiquettes,
   validation, dimensions, cartes, parcelles, contrôles, limites, fichiers).
+- Fiches par UGF : `aef_ugf_sheets()`, portage de `rapport_ugf.py` (carte non
+  lissée, orthophotos IGN couleurs naturelles et infrarouge, dates de vol du
+  graphe de mosaïquage). Accès IGN : `ign_orthophoto()`, `ign_shooting_dates()`.
 - Coupes rases et feux (portage de `perturbations_alphaearth.py` : `zone`,
   `feux`, `bdiff`, `detecter`) : `aef_zone()`, `effis_fires()` (shapefile
   zippé, CRS forcé à WGS84, comme firexpovulnR), `bdiff_fires()` (export
