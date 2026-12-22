@@ -13,6 +13,9 @@
 - Fiches par UGF : `aef_ugf_sheets()`, portage de `rapport_ugf.py` (carte non
   lissée, orthophotos IGN couleurs naturelles et infrarouge, dates de vol du
   graphe de mosaïquage). Accès IGN : `ign_orthophoto()`, `ign_shooting_dates()`.
+- Rapport des perturbations : `aef_disturbance_report()`, portage de la
+  commande `rapport` de `perturbations_alphaearth.py` (bilan par paire, feux
+  de référence, BDIFF, état de la forêt, cartes du score, fiches par tache).
 - Coupes rases et feux (portage de `perturbations_alphaearth.py` : `zone`,
   `feux`, `bdiff`, `detecter`) : `aef_zone()`, `effis_fires()` (shapefile
   zippé, CRS forcé à WGS84, comme firexpovulnR), `bdiff_fires()` (export

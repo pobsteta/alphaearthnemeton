@@ -47,6 +47,12 @@ test_that("aef_disturbances finds the changed square and names it a fire", {
     j <- jsonlite::fromJSON("out/perturbations.json", simplifyVector = FALSE)
     expect_equal(j$paires[[1]]$par_type$Feu$nombre, 1)
 
+    skip_if(!nzchar(Sys.which("typst")) && !nzchar(Sys.which("quarto")), "no Typst for the report")
+    foret <- sf::st_sf(code_tfv = "FF1-09-09", tfv_g11 = "For\u00eat ferm\u00e9e feuillus",
+                       geometry = sf::st_geometry(sf::st_transform(aoi, 2154)))
+    suppressMessages(aef_disturbance_report("out", "rapport.pdf", aoi, forest = foret, ign = FALSE))
+    expect_gt(file.size("rapport.pdf"), 10000)
+
     # Sans feu de reference et sans masque : autre changement.
     res2 <- suppressMessages(aef_disturbances(aoi, c(2020, 2021), index = idx, cache_dir = "c"))
     expect_equal(res2$pairs[[1]]$patches$nature, "Autre changement")

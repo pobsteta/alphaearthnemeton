@@ -188,7 +188,13 @@ aef_ugf_sheets <- function(products, file, units, column = NULL, ugs_json = NULL
                     list("Orthophoto IGN, couleurs naturelles", ph[[1]]$f, ph[[1]]$leg),
                     list("Orthophoto IGN, infrarouge couleur", ph[[2]]$f, ph[[2]]$leg)),
       titre_tab = if (mot == "UGF") "Essences pr\u00e9dites dans l'UGF" else "Essences pr\u00e9dites dans l'entit\u00e9",
-      lignes = lig, pastilles = past, note_tab = note_tab, dates = dates, note_dates = note)
+      tableau = if (nrow(lig)) {
+        paste0(.ty_table(lig, c("Essence", "Surface (ha)", "Part", "Confiance"), largeurs = c(2.4, 1, 1, 1),
+                         total = TRUE, pastilles = past), "#note[", note_tab, "]")
+      } else {
+        "Aucun pixel class\u00e9 dans cette unit\u00e9 : elle est hors du masque for\u00eat, ou sans donn\u00e9e AlphaEarth."
+      },
+      dates = dates, note_dates = note)
 
     dom <- pres[1]
     sec <- pres[2]
@@ -296,23 +302,17 @@ aef_ugf_sheets <- function(products, file, units, column = NULL, ugs_json = NULL
          "stroke: (x, y) => (bottom: 0.4pt + rgb(\"", .FILET, "\")),\n", paste(l, collapse = "\n"), "\n)\n")
 }
 
-.ty_fiche <- function(titre, sous, repere, cartes, titre_tab, lignes, pastilles, note_tab, dates, note_dates) {
+.ty_fiche <- function(titre, sous, repere, cartes, titre_tab, tableau, dates, note_dates, titre_droite = "Dates") {
   cel <- vapply(cartes, function(k) sprintf(
     '[#text(size: 8.5pt, weight: "bold")[%s] #v(2pt) #box(stroke: 0.5pt + rgb("%s"))[#image("%s", width: 100%%)] #v(2pt) #text(size: 7.2pt, fill: rgb("%s"))[%s]]',
     .ty(k[[1]]), .ENCRE, basename(k[[2]]), .GRIS, .ty(k[[3]])), "")
-  tab <- if (nrow(lignes)) {
-    paste0(.ty_table(lignes, c("Essence", "Surface (ha)", "Part", "Confiance"), largeurs = c(2.4, 1, 1, 1),
-                     total = TRUE, pastilles = pastilles), "#note[", note_tab, "]")
-  } else {
-    "Aucun pixel class\u00e9 dans cette unit\u00e9 : elle est hors du masque for\u00eat, ou sans donn\u00e9e AlphaEarth."
-  }
   paste0(
     '\n#block(below: 6pt)[#grid(columns: (1fr, auto), [#text(size: 16pt, weight: "bold")[', .ty(titre),
     ']], [#text(size: 8pt, fill: rgb("', .GRIS, '"))[', .ty(repere), ']])]\n',
     '#text(size: 9pt)[', .ty(sous), ']\n#v(-2pt)\n#line(length: 100%, stroke: 0.6pt + rgb("', .AXE, '"))\n#v(2pt)\n',
     '#grid(columns: (1fr, 1fr, 1fr), column-gutter: 12pt, ', paste(cel, collapse = ", "), ')\n#v(6pt)\n',
-    '#grid(columns: (1.62fr, 1.38fr), column-gutter: 24pt, [#text(size: 9pt, weight: "bold")[', .ty(titre_tab), ']\n', tab,
-    '], [#text(size: 9pt, weight: "bold")[Dates]\n', .ty_cles_table(dates), '#note[', .ty(note_dates), ']])\n')
+    '#grid(columns: (1.62fr, 1.38fr), column-gutter: 24pt, [#text(size: 9pt, weight: "bold")[', .ty(titre_tab), ']\n', tableau,
+    '], [#text(size: 9pt, weight: "bold")[', .ty(titre_droite), ']\n', .ty_cles_table(dates), '#note[', .ty(note_dates), ']])\n')
 }
 
 # Couche des UGF en Lambert-93 : cle, titre, detail.
