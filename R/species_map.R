@@ -134,6 +134,11 @@ print.aef_species_model <- function(x, ...) {
 
 # Probabilites, une colonne par classe du modele, dans l'ordre des classes.
 .probas <- function(model, x) {
+  # Modele relu d'un .rds : la methode predict de ranger n'existe qu'une fois
+  # son espace de noms charge.
+  if (!requireNamespace("ranger", quietly = TRUE)) {
+    cli::cli_abort("Package {.pkg ranger} is required.")
+  }
   p <- stats::predict(model$model, x[, model$features, drop = FALSE])$predictions
   p <- matrix(p, nrow = nrow(x), dimnames = list(NULL, colnames(p)))
   out <- matrix(0, nrow(x), length(model$classes),

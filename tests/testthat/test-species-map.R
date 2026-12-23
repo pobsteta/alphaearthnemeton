@@ -94,6 +94,12 @@ test_that("map, products and checks run end to end on simulated tiles", {
     suppressMessages(aef_species_report("out", "rapport.pdf", zone_name = "test", model = m,
                                         check = ch, training = .jeu(600)))
     expect_gt(file.size("rapport.pdf"), 10000)
+    tr <- .jeu(600)
+    tr$carre <- sprintf("C%02d", seq_len(nrow(tr)) %% 7)
+    suppressMessages(aef_species_report("out", "rapport_nat.pdf", zone_name = "test", source = "national",
+                                        model = m, check = ch, training = tr,
+                                        settings = list(squares = 7, exclusion_m = 500)))
+    expect_gt(file.size("rapport_nat.pdf"), 10000)
 
     parc$ug_id <- c("a", "b")
     u <- suppressMessages(aef_ugf_sheets("out", "fiches.pdf", parc, ign = FALSE, zone_name = "test"))

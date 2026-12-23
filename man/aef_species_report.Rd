@@ -8,7 +8,7 @@ aef_species_report(
   products,
   file,
   zone_name = basename(products),
-  source = c("bdforet", "pureforest"),
+  source = c("bdforet", "national", "pureforest"),
   model = NULL,
   benchmark = NULL,
   importance = NULL,
@@ -25,8 +25,9 @@ aef_species_report(
 
 \item{zone_name}{Name of the area, for the title.}
 
-\item{source}{\code{"bdforet"} (labels from \code{\link[=bdforet_labels]{bdforet_labels()}}) or
-\code{"pureforest"}.}
+\item{source}{\code{"bdforet"} (labels from \code{\link[=bdforet_labels]{bdforet_labels()}} around the
+area), \code{"national"} (the national BD Foret set of
+\code{reference_bdforet_nationale.R}) or \code{"pureforest"}.}
 
 \item{model}{Optional \code{\link[=aef_species_model]{aef_species_model()}}.}
 
@@ -44,7 +45,7 @@ matrices and scores of the direct model.}
 
 \item{settings}{Named list shown in the settings table and used in the
 text: \code{radius_km}, \code{exclusion_m}, \code{block_km}, \code{exclude_codes},
-\code{merges} (character), \code{label_year}.}
+\code{merges} (character), \code{label_year}, \code{squares} (national source).}
 }
 \value{
 \code{file}, invisibly.

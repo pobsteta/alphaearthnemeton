@@ -5,7 +5,9 @@ Scripts autonomes (Linux, Python 3) qui exploitent les embeddings annuels AlphaE
 lanceur crée son environnement Python dans `essences_aef/venv` au premier passage.
 
 La même chaîne existe en R, sans Python, dans le paquet : voir
-`essences_alphaearth.R` dans ce dossier et le README du paquet.
+`essences_alphaearth.R` dans ce dossier et le README du paquet. Le lanceur R apprend par défaut
+sur le jeu national BD Forêt (`reference_bdforet_nationale.R`), meilleur que
+PureForest hors du sud de la France.
 
 Les six fichiers doivent rester dans le même dossier. Tout passe par le lanceur :
 

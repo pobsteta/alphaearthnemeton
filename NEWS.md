@@ -1,5 +1,10 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Jeu d'apprentissage national : `inst/scripts/reference_bdforet_nationale.R`
+  (points BD Forêt V2 mono-essence dans 276 carrés de 10 km répartis dans les
+  11 GRECO, carrés calés sur les blocs des tuiles AlphaEarth). Devient la
+  source par défaut du lanceur (`source=national`, sans les classes « Autre … »
+  sauf `fourre_tout=oui`) ; `aef_species_report(source = "national")`.
 - Carte des essences en R (portage de `essences_alphaearth.py` : `entrainer`,
   `predire`, `produits`, et de `verifier_carte.py`) :
   `aef_merge_classes()`, `aef_species_model()`, `aef_dimension_importance()`,

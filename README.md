@@ -47,6 +47,35 @@ images, ni LiDAR. Le protocole `official` (apprentissage sur `train`, score sur
 `test`) est celui de MAESTRO ; `forest_cv` valide par forêt sur tout le jeu.
 Comparer les `bacc`, pas les exactitudes globales : les chênes dominent le test.
 
+## Jeu d'apprentissage national BD Forêt
+
+Source d'étiquettes par défaut du lanceur (`source=national`) : des points
+tirés dans les polygones mono-essence de la BD Forêt V2, dans 276 carrés de
+10 km répartis dans les 11 grandes régions écologiques (GRECO), avec leurs
+embeddings AlphaEarth.
+
+```sh
+S=$(Rscript -e 'cat(system.file("scripts/reference_bdforet_nationale.R", package = "alphaearthnemeton"))')
+Rscript "$S" sortie=data/national annee=2024 processus=8
+```
+
+Chaque carré est un bloc interne des tuiles AlphaEarth : le lire ne coûte
+qu'un bloc par bande (environ une heure pour 276 carrés avec 8 processus).
+Les étapes BD Forêt sont communes à toutes les années ; une autre année ne
+refait que la lecture AlphaEarth.
+
+Résultats 2022 (118 000 points, forêt aléatoire, précision équilibrée) :
+
+| Évaluation | 17 classes | 14 classes (sans « Autre … ») |
+|---|---|---|
+| Validation croisée par carrés de 10 km | 0,58 | 0,67 |
+| Une GRECO laissée de côté (moyenne des 11) | 0,41 | 0,48 |
+
+Le transfert vers PureForest (12 essences communes, sapin et épicéa
+regroupés) atteint 0,81 ; dans l'autre sens, un modèle PureForest appliqué à
+la BD Forêt nationale tombe à 0,62. Les classes fourre-tout sont donc exclues
+par défaut (`fourre_tout=oui` pour les garder).
+
 ## Carte des essences, coupes rases et feux
 
 La chaîne des scripts Python de `inst/scripts/` est portée en R, rapports PDF
@@ -54,7 +83,7 @@ compris (Typst, fourni par Quarto : aucune installation LaTeX).
 
 | Étape | Fonctions |
 |---|---|
-| Étiquettes BD Forêt V2 autour de la zone (filtre OSO) | `bdforet_fetch()`, `bdforet_labels()` |
+| Étiquettes : jeu national (`reference_bdforet_nationale.R`) ou BD Forêt V2 autour de la zone (filtre OSO) | `bdforet_fetch()`, `bdforet_labels()` |
 | Extraction, modèle, validation | `aef_extract()`, `aef_merge_classes()`, `aef_species_model()`, `aef_rf_benchmark()`, `aef_dimension_importance()` |
 | Carte à 10 m et produits (carte lissée, polygones, parcelles, styles QGIS) | `aef_predict_species()`, `aef_species_products()` |
 | Contrôle (BD Forêt, OSO) | `aef_check_species_map()` |

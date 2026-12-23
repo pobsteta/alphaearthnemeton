@@ -10,9 +10,11 @@
 #   Rscript essences_alphaearth.R perturbations zone=couchey.gpkg annees=2024,2025
 #
 # Etapes :
-#   carte          etiquettes BD Foret V2 autour de la zone (source=bdforet, defaut)
-#                  ou placettes PureForest (source=pureforest, table
-#                  embeddings_<annee>.rds de reference_rf_pureforest.R),
+#   carte          etiquettes : jeu BD Foret V2 national (source=national, defaut,
+#                  table embeddings_<annee>.rds de reference_bdforet_nationale.R,
+#                  sans les classes fourre-tout « Autre ... » sauf fourre_tout=oui),
+#                  BD Foret V2 autour de la zone (source=bdforet) ou placettes
+#                  PureForest (source=pureforest, reference_rf_pureforest.R) ;
 #                  modele, validation, carte, produits, controle et rapport PDF
 #   fiches         une page par UGF avec orthophotos et dates de vol IGN
 #   zone           ecrit un carre autour d'un point (<nom>.gpkg)
@@ -22,10 +24,11 @@
 library(alphaearthnemeton)
 
 etape <- commandArgs(trailingOnly = TRUE)[1]
-args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "bdforet",
+args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "national",
              rayon_km = "30", exclusion_m = "500", bloc_km = "5", arbres = "500",
              fusions = "", exclues = "", codes_exclus = "LA4,LA6", masque = "oui",
              fenetre = "3", surface_min_ha = "0.5", oso = "", pureforest = "data/rf_pureforest",
+             national = "data/national", fourre_tout = "non",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
@@ -77,7 +80,27 @@ if (etape == "carte") {
   if (!file.exists(oso)) oso <- NULL
   masque <- if (oui(args$masque)) garde("bdforet_zone", bdforet_fetch(zone)) else NULL
 
-  if (args$source == "bdforet") {
+  sources <- c("national", "bdforet", "pureforest")
+  if (!args$source %in% sources) stop("source= : une valeur parmi ", paste(sources, collapse = ", "), ".")
+  reglages <- list()
+  if (args$source == "national") {
+    f <- file.path(args$national, sprintf("embeddings_%s.rds", annee))
+    if (!file.exists(f)) {
+      stop(f, " absent : lancez d'abord reference_bdforet_nationale.R sortie=", args$national, " annee=", annee)
+    }
+    donnees <- readRDS(f)
+    # Points proches de la zone ecartes : le controle sur la zone reste independant.
+    z <- sf::st_buffer(sf::st_union(sf::st_transform(zone, 2154)), as.numeric(args$exclusion_m))
+    p <- sf::st_as_sf(donnees[, c("x", "y")], coords = c("x", "y"), crs = 2154)
+    pres <- lengths(sf::st_intersects(p, z)) > 0
+    if (any(pres)) message(sum(pres), " points du jeu national ecartes (zone)")
+    donnees <- donnees[!pres, ]
+    donnees <- donnees[!donnees$code_tfv %in% codes, ]
+    if (!oui(args$fourre_tout)) donnees <- donnees[!grepl("^Autre", as.character(donnees$class)), ]
+    donnees$class <- droplevels(as.factor(donnees$class))
+    reglages$squares <- length(unique(donnees$carre))
+    etiq <- NULL
+  } else if (args$source == "bdforet") {
     region <- garde("bdforet_region", bdforet_fetch(zone, buffer = 1000 * as.numeric(args$rayon_km)))
     etiq <- garde("etiquettes", bdforet_labels(region, aoi = zone, exclusion = as.numeric(args$exclusion_m),
                                                oso = oso, exclude_codes = codes,
@@ -109,10 +132,10 @@ if (etape == "carte") {
   aef_species_report(prod, file.path(prod, sprintf("rapport_essences_%s_%s.pdf", nom_zone, annee)),
                      zone_name = nom_zone, source = args$source, model = modele, benchmark = bench,
                      importance = imp, training = donnees, labels = etiq, check = ctrl,
-                     settings = list(radius_km = as.numeric(args$rayon_km),
+                     settings = c(reglages, list(radius_km = as.numeric(args$rayon_km),
                                      exclusion_m = as.numeric(args$exclusion_m),
                                      block_km = as.numeric(args$bloc_km),
-                                     merges = vapply(names(fus), function(n) paste(paste(fus[[n]], collapse = " + "), "->", n), "")))
+                                     merges = vapply(names(fus), function(n) paste(paste(fus[[n]], collapse = " + "), "->", n), ""))))
 }
 
 if (etape == "fiches") {

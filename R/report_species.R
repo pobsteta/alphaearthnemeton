@@ -18,8 +18,9 @@
 #' @param products Directory written by [aef_species_products()].
 #' @param file Output PDF.
 #' @param zone_name Name of the area, for the title.
-#' @param source `"bdforet"` (labels from [bdforet_labels()]) or
-#'   `"pureforest"`.
+#' @param source `"bdforet"` (labels from [bdforet_labels()] around the
+#'   area), `"national"` (the national BD Foret set of
+#'   `reference_bdforet_nationale.R`) or `"pureforest"`.
 #' @param model Optional [aef_species_model()].
 #' @param benchmark Optional result of [aef_rf_benchmark()]: the confusion
 #'   matrices and scores of the direct model.
@@ -30,15 +31,16 @@
 #' @param check Optional result of [aef_check_species_map()].
 #' @param settings Named list shown in the settings table and used in the
 #'   text: `radius_km`, `exclusion_m`, `block_km`, `exclude_codes`,
-#'   `merges` (character), `label_year`.
+#'   `merges` (character), `label_year`, `squares` (national source).
 #' @return `file`, invisibly.
 #' @export
 aef_species_report <- function(products, file, zone_name = basename(products),
-                               source = c("bdforet", "pureforest"), model = NULL,
+                               source = c("bdforet", "national", "pureforest"), model = NULL,
                                benchmark = NULL, importance = NULL, training = NULL,
                                labels = NULL, check = NULL, settings = list()) {
   source <- match.arg(source)
-  bdf <- source == "bdforet"
+  nat <- source == "national"
+  bdf <- source %in% c("bdforet", "national")
   prod <- jsonlite::fromJSON(file.path(products, "produits.json"))
   tmp <- tempfile("rapport_essences_")
   dir.create(tmp)
@@ -63,7 +65,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   # Matrices de confusion du modele direct.
   confusions <- list()
   if (!is.null(benchmark)) {
-    titres <- c(forest_cv = if (bdf) "Validation crois\u00e9e par blocs spatiaux" else "Validation crois\u00e9e par for\u00eat",
+    titres <- c(forest_cv = if (nat) "Validation crois\u00e9e par carr\u00e9s de 10 km" else if (bdf) "Validation crois\u00e9e par blocs spatiaux" else "Validation crois\u00e9e par for\u00eat",
                 official = "Lot de test (d\u00e9coupage officiel)")
     for (p in intersect(names(titres), unique(benchmark$predictions$protocol))) {
       d <- benchmark$predictions[benchmark$predictions$protocol == p &
@@ -87,13 +89,21 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   }
 
   H <- c(sprintf('#titre[Carte des essences foresti\u00e8res \u00e0 10 m][Zone \u00ab %s \u00bb \u00b7 embeddings AlphaEarth %s \u00b7 \u00e9tiquettes %s \u00b7 rapport du %s]\n',
-                 .ty(zone_name), annee, if (bdf) "BD For\u00eat V2 r\u00e9gionale" else "PureForest",
+                 .ty(zone_name), annee, if (nat) "BD For\u00eat V2 nationale" else if (bdf) "BD For\u00eat V2 r\u00e9gionale" else "PureForest",
                  .date_fr(Sys.Date())),
          .ty_cles(cles))
 
   # 1. Methode
   H <- c(H, .ty_h1("1. M\u00e9thode"))
-  if (bdf) {
+  if (nat) {
+    H <- c(H, .ty_puces(c(
+      sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans %s carr\u00e9s de 10 km r\u00e9partis dans les 11 grandes r\u00e9gions \u00e9cologiques (GRECO), \u00e0 plus de 20 m du bord des polygones.", .fr(settings$squares %||% NA, 0)),
+      "*Filtre OSO.* Les points dont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.",
+      sprintf("*Zone tenue \u00e0 l'\u00e9cart.* Les points \u00e0 moins de %s m de la zone ne servent pas \u00e0 l'apprentissage.", .fr(settings$exclusion_m %||% 500, 0)),
+      sprintf("*Variables.* Pour chaque point, les 64 valeurs de l'embedding annuel AlphaEarth %s du pixel de 10 m.", annee),
+      "*Mod\u00e8le.* For\u00eat al\u00e9atoire, valid\u00e9e par validation crois\u00e9e sur des carr\u00e9s entiers de 10 km.",
+      "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.")))
+  } else if (bdf) {
     H <- c(H, .ty_puces(c(
       sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans un rayon de %s km autour de la zone, \u00e0 plus de 20 m du bord des polygones.", .fr(settings$radius_km %||% NA, 0)),
       "*Filtre OSO.* Les points dont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.",
@@ -109,12 +119,15 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.")))
   }
   reg <- data.frame(r = c("Source des \u00e9tiquettes", "Ann\u00e9e des embeddings de la carte"),
-                    v = c(if (bdf) "BD For\u00eat V2 r\u00e9gionale, filtr\u00e9e par OSO" else "PureForest (IGN)", as.character(annee)))
+                    v = c(if (nat) "BD For\u00eat V2 nationale, filtr\u00e9e par OSO" else if (bdf) "BD For\u00eat V2 r\u00e9gionale, filtr\u00e9e par OSO" else "PureForest (IGN)", as.character(annee)))
   if (!is.null(model)) {
     reg <- rbind(reg, data.frame(r = "Mod\u00e8le", v = sprintf("for\u00eat al\u00e9atoire, %d arbres, %s lignes, %d classes",
                                                                  model$model$num.trees, .fr(sum(model$n), 0), length(model$classes))))
   }
-  if (bdf) {
+  if (nat) {
+    reg <- rbind(reg, data.frame(r = c("Carr\u00e9s d'apprentissage", "Blocs de validation"),
+                                 v = c(sprintf("%s carr\u00e9s de 10 km", .fr(settings$squares %||% NA, 0)), "carr\u00e9s de 10 km")))
+  } else if (bdf) {
     reg <- rbind(reg, data.frame(r = c("Rayon des \u00e9tiquettes", "Blocs de validation"),
                                  v = c(paste(.fr(settings$radius_km %||% NA, 0), "km"), paste(.fr(settings$block_km %||% 5, 0), "km"))))
   }
@@ -143,6 +156,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     } else {
       eff$points <- as.vector(table(factor(cl_tr, levels = eff$essence)))
       if ("polygon" %in% names(tr)) eff$polygones <- as.vector(tapply(tr$polygon, factor(cl_tr, levels = eff$essence), function(z) length(unique(z))))
+      if ("carre" %in% names(tr)) eff[["carr\u00e9s"]] <- as.vector(tapply(tr$carre, factor(cl_tr, levels = eff$essence), function(z) length(unique(z))))
       if ("block" %in% names(tr)) eff$blocs <- as.vector(tapply(tr$block, factor(cl_tr, levels = eff$essence), function(z) length(unique(z))))
     }
     num <- setdiff(names(eff), c("essence", "groupe"))
@@ -315,6 +329,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     "*Essences absentes ou rares.* Une essence sans \u00e9tiquettes ne peut pas \u00eatre pr\u00e9dite ; une essence peu repr\u00e9sent\u00e9e est souvent rang\u00e9e dans une essence voisine.",
     "*Confiance.* Elle mesure l'accord entre les arbres du mod\u00e8le, pas la probabilit\u00e9 d'avoir raison sur le terrain.",
     "*Embeddings annuels.* Chaque vecteur r\u00e9sume une ann\u00e9e enti\u00e8re ; la carte ne date aucun \u00e9v\u00e9nement.")
+  if (nat) lim <- c("*Transposition.* Le mod\u00e8le national reconna\u00eet mieux une essence dans une r\u00e9gion o\u00f9 il en a vu : sur une grande r\u00e9gion absente de l'apprentissage, la pr\u00e9cision \u00e9quilibr\u00e9e baisse d'environ 20 points.", lim)
   lim <- c(if (bdf) "*R\u00e9f\u00e9rence unique.* \u00c9tiquettes, validation et contr\u00f4le viennent tous de la BD For\u00eat V2 (photo-interpr\u00e9tation de 2007 \u00e0 2018). Des placettes de terrain restent n\u00e9cessaires pour juger la carte."
            else "*Effet de r\u00e9gion.* PureForest couvre surtout le sud de la France. Les embeddings d\u00e9crivent aussi le climat et la station : un bon score de validation ne garantit pas une bonne carte ailleurs.", lim)
   H <- c(H, .ty_h1("8. Limites"), .ty_puces(lim))
@@ -441,7 +456,14 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   k <- ncol(part)
   rampe <- grDevices::colorRampPalette(.BLEUS)(101)
   .figure(tmp, nom, min(6.6, 1.9 + 0.42 * k) + 1.2, min(6, 1.3 + 0.36 * n) + 1, {
-    graphics::par(mar = c(7, 9, 0.5, 0.5))
+    # Noms longs sur deux lignes, marges a la mesure des etiquettes.
+    coupe <- function(x) vapply(x, function(z) paste(strwrap(z, 16), collapse = "\n"), "")
+    et_x <- coupe(cols)
+    et_y <- coupe(rev(rownames(part)))
+    marge <- function(e) max(graphics::strwidth(e, units = "inches", cex = 0.85)) / graphics::par("csi")
+    mb <- max(5, marge(et_x) + 2.8)
+    mg <- max(6, marge(et_y) + 2.8)
+    graphics::par(mar = c(mb, mg, 0.5, 0.5))
     graphics::image(seq_len(k), seq_len(n), t(part[n:1, , drop = FALSE]), col = rampe, zlim = c(0, 1),
                     axes = FALSE, xlab = "", ylab = "")
     graphics::abline(v = seq_len(k + 1) - 0.5, h = seq_len(n + 1) - 0.5, col = "white", lwd = 1.2)
@@ -450,10 +472,10 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       if (v >= 0.005) graphics::text(j, n + 1 - i, round(100 * v), cex = 0.75,
                                      col = if (v > 0.55) "white" else .ENCRE)
     }
-    graphics::axis(1, seq_len(k), cols, las = 2, tick = FALSE, cex.axis = 0.85)
-    graphics::axis(2, seq_len(n), rev(rownames(part)), las = 1, tick = FALSE, cex.axis = 0.85)
-    graphics::mtext("Essence pr\u00e9dite", 1, 6, col = .GRIS, cex = 0.8)
-    graphics::mtext("Essence de r\u00e9f\u00e9rence", 2, 8, col = .GRIS, cex = 0.8)
+    graphics::axis(1, seq_len(k), et_x, las = 2, tick = FALSE, cex.axis = 0.85, padj = 0.5)
+    graphics::axis(2, seq_len(n), et_y, las = 1, tick = FALSE, cex.axis = 0.85)
+    graphics::mtext("Essence pr\u00e9dite", 1, mb - 1, col = .GRIS, cex = 0.8)
+    graphics::mtext("Essence de r\u00e9f\u00e9rence", 2, mg - 1, col = .GRIS, cex = 0.8)
   })
 }
 
