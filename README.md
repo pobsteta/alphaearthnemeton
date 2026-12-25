@@ -104,6 +104,26 @@ Vérifié contre les scripts Python sur les mêmes données : carte, produits et
 contrôle identiques (parcelles 2024), fiches UGF identiques (50 UGF),
 perturbations de Velars 2019-2021 identiques (seuils, taches, feux, BDIFF).
 
+## Fréquence locale des essences
+
+Le modèle apprend à poids égaux par essence : ses probabilités supposent des
+essences également fréquentes. Par défaut (`frequence=oui`), le lanceur les
+multiplie par la part de surface de chaque essence dans les peuplements purs
+de la BD Forêt à 10 km autour de la zone (`frequence_km`), adoucie par la
+puissance `alpha=0.25`, puis renormalise (`aef_species_prior()`, argument
+`prior` de `aef_predict_species()`).
+
+| Validation croisée nationale (14 essences) | Précision équilibrée | Surface juste |
+|---|---|---|
+| Sans pondération | 0,680 | 77 % |
+| Fréquence locale, α = 0,25 | 0,706 | 84 % |
+| Fréquence locale, α = 1 | 0,652 | 83 % |
+| Fréquence de la GRECO, α = 0,5 | 0,592 | 76 % |
+
+Sur les parcelles 2024, l'accord avec les peuplements purs de la BD Forêt
+passe de 77 % à 89 % (86 % avec le LiDAR). Une essence absente de la BD
+Forêt locale devient presque impossible à prédire.
+
 ## LiDAR HD (option)
 
 Avec `lidar=oui`, les pixels couverts par le LiDAR HD de l'IGN sont classés

@@ -1,5 +1,12 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Pondération par la fréquence locale des essences (`frequence=oui` du
+  lanceur, par défaut) : `aef_species_prior()` (part de surface des
+  peuplements purs de la BD Forêt à 10 km, puissance `alpha = 0.25`),
+  argument `prior` de `aef_predict_species()`. Validation croisée nationale :
+  précision équilibrée 0,680 → 0,706, surface juste 77 % → 84 %. Parcelles
+  2024 : accord avec les peuplements purs de la BD Forêt 77 % → 89 %.
+
 - LiDAR HD en option (`lidar=oui` du lanceur, désactivé par défaut) :
   `lidar_tiles()`, `lidar_download()`, `lidar_metrics()` (23 mesures du nuage
   dans une fenêtre de 20 m, lues par lidR, identiques à `lidar_nuage.py`),

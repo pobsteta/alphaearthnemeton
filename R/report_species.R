@@ -138,6 +138,10 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (length(merges)) reg <- rbind(reg, data.frame(r = paste("Regroupement", seq_along(merges)), v = merges))
   if (!is.null(prod$date_prediction)) reg <- rbind(reg, data.frame(r = "Date de pr\u00e9diction", v = .date_fr(prod$date_prediction)))
   masque <- .tags(carte)$MASQUE_FORET %||% "aucun"
+  if (!is.null(.tags(carte)$PRIOR)) {
+    reg <- rbind(reg, data.frame(r = "Pond\u00e9ration par la fr\u00e9quence locale des essences",
+                                 v = "oui : probabilit\u00e9s multipli\u00e9es par la part de surface de chaque essence dans la BD For\u00eat V2 autour de la zone, adoucie (puissance inf\u00e9rieure \u00e0 1), puis renormalis\u00e9es"))
+  }
   if (!is.null(lidar) || !is.null(.tags(carte)$LIDAR)) {
     reg <- rbind(reg, data.frame(r = "Pixels class\u00e9s avec le LiDAR HD", v = .tags(carte)$LIDAR %||% "aucun"))
   }

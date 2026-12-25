@@ -14,7 +14,8 @@ aef_predict_species(
   cache_dir = aef_cache_dir(),
   index = NULL,
   lidar_dir = file.path(aef_cache_dir(), "lidarhd"),
-  workers = 1
+  workers = 1,
+  prior = NULL
 )
 }
 \arguments{
@@ -38,6 +39,9 @@ not forest. Default: heath (\code{LA4}) and herbaceous formation (\code{LA6}).}
 when \code{model} comes from \code{\link[=aef_lidar_model]{aef_lidar_model()}}.}
 
 \item{workers}{Parallel workers for the LiDAR metrics.}
+
+\item{prior}{Optional weights of the classes from \code{\link[=aef_species_prior]{aef_species_prior()}}:
+the probabilities are multiplied by them and renormalised (\code{PRIOR} tag).}
 }
 \value{
 A SpatRaster with two layers: \code{class} (categorical, code 0 for the

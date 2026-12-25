@@ -127,3 +127,40 @@ test_that("the majority filter keeps ties and ignores empty pixels", {
   expect_true(is.na(out[7]))
   expect_equal(.majoritaire(v, 3, 3, 1), v)
 })
+
+test_that("aef_species_prior weighs the classes by their BD Foret area", {
+  carre <- function(x, cote) sf::st_polygon(list(rbind(c(x, 0), c(x + cote, 0), c(x + cote, cote), c(x, cote), c(x, 0))))
+  b <- sf::st_sf(code_tfv = c("FF1-09-09", "FF2G61-61", "FF1-00-00"),
+                 tfv = c("For\u00eat ferm\u00e9e de h\u00eatre pur", "For\u00eat ferm\u00e9e de sapin ou \u00e9pic\u00e9a", "M\u00e9lange"),
+                 geometry = sf::st_sfc(carre(0, 300), carre(1000, 100), carre(2000, 500), crs = 2154))
+  cl <- c("H\u00eatre", "Sapin ou \u00e9pic\u00e9a", "M\u00e9l\u00e8ze")
+  p <- aef_species_prior(b, cl, alpha = 1, smooth = 0)
+  expect_equal(as.numeric(attr(p, "area_ha")), c(9, 1, 0))
+  expect_equal(as.numeric(p), c(0.9, 0.1, 0))
+  p <- aef_species_prior(b, cl, alpha = 0.5, smooth = 0.03)
+  expect_equal(as.numeric(p), sqrt(0.97 * c(0.9, 0.1, 0) + 0.01))
+  p <- aef_species_prior(b, c("R\u00e9sineux", "H\u00eatre"), merge = list("R\u00e9sineux" = "Sapin ou \u00e9pic\u00e9a"),
+                         alpha = 1, smooth = 0)
+  expect_equal(as.numeric(p), c(0.1, 0.9))
+
+  q <- .ponderer(matrix(c(0.5, 0.5, 0.2, 0.8), 2, byrow = TRUE), c(3, 1))
+  expect_equal(q, matrix(c(0.75, 0.25, 0.6 / 1.4, 0.8 / 1.4), 2, byrow = TRUE))
+
+  withr::with_tempdir({
+    idx <- .index(.tuile(".", "a.tif", 400000, 5400000), 2024L)
+    m <- aef_species_model(.jeu(600), trees = 50)
+    aoi <- .aoi_dans(400050, 5400050, 300)
+    pr <- c(Beech = 1, Larch = 1e-6, Spruce = 1e-6)
+    carte <- suppressMessages(aef_predict_species(m, aoi, 2024, index = idx, cache_dir = "c", prior = pr))
+    cl <- terra::values(carte$class, mat = FALSE)
+    sans <- suppressMessages(aef_predict_species(m, aoi, 2024, index = idx, cache_dir = "c"))
+    cl0 <- terra::values(sans$class, mat = FALSE)
+    expect_gt(mean(cl == 0L, na.rm = TRUE), mean(cl0 == 0L, na.rm = TRUE))
+    emb <- suppressMessages(aef_fetch(aoi, 2024, index = idx, cache_dir = "c"))
+    i <- which(!is.na(cl))
+    v <- as.data.frame(terra::values(emb)[i, , drop = FALSE])
+    expect_equal(cl[i], max.col(.ponderer(.probas(m, v), pr), "first") - 1L)
+    expect_match(.tags(carte)$PRIOR, "^Beech 1.000; Larch 0.000")
+    expect_error(aef_predict_species(m, aoi, 2024, prior = c(Beech = 1)), "every class")
+  })
+})

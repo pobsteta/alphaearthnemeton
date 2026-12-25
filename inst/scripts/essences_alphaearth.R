@@ -21,7 +21,10 @@
 #                  AlphaEarth + nuage de points (table lidar_nuage.csv du jeu
 #                  national, voir reference_lidar_nationale.R ; dalles
 #                  telechargees une fois dans le cache, 100 a 250 Mo chacune ;
-#                  processus= calculs en parallele, memoire multipliee)
+#                  processus= calculs en parallele, memoire multipliee).
+#                  frequence=oui (defaut) : probabilites ponderees par la part de
+#                  surface de chaque essence dans la BD Foret a frequence_km
+#                  autour de la zone (defaut 10), a la puissance alpha (0.25)
 #   fiches         une page par UGF avec orthophotos et dates de vol IGN
 #   zone           ecrit un carre autour d'un point (<nom>.gpkg)
 #   perturbations  coupes rases et feux d'une annee a l'autre, rapport PDF
@@ -36,6 +39,7 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              fenetre = "3", surface_min_ha = "0.5", oso = "", pureforest = "data/rf_pureforest",
              national = "data/national", fourre_tout = "non",
              lidar = "non", lidar_table = "", processus = "1",
+             frequence = "oui", frequence_km = "10", alpha = "0.25",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
@@ -153,9 +157,16 @@ if (etape == "carte") {
   } else {
     modele_carte <- modele
   }
+  prior <- NULL
+  if (oui(args$frequence)) {
+    voisin <- garde(paste0("bdforet_", args$frequence_km, "km"),
+                    bdforet_fetch(zone, buffer = 1000 * as.numeric(args$frequence_km)))
+    prior <- aef_species_prior(voisin, modele$classes, merge = fus, alpha = as.numeric(args$alpha))
+    print(round(attr(prior, "area_ha")))
+  }
   imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ]))
   carte <- aef_predict_species(modele_carte, zone, annee, forest = masque, exclude_codes = codes,
-                               workers = as.integer(args$processus))
+                               workers = as.integer(args$processus), prior = prior)
   prod <- file.path(dossier, "livrables")
   aef_species_products(carte, zone, prod, window = as.integer(args$fenetre),
                        min_area = as.numeric(args$surface_min_ha))
