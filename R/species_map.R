@@ -81,7 +81,9 @@ aef_merge_classes <- function(data, merge = NULL, exclude = NULL) {
 #' @param seed Random seed.
 #' @return An `aef_species_model`: `model` (ranger), `features`, `classes`
 #'   (the class names; the map code of a class is its position minus one),
-#'   `conifer` (logical, named by class) and `n` (rows per class).
+#'   `conifer` (logical, named by class), `n` (rows per class) and `ids`
+#'   (the `patch_id` of the training rows, in the order of the out-of-bag
+#'   predictions of `model`, when `data` has that column).
 #' @export
 aef_species_model <- function(data, features = NULL, trees = 500,
                               max_per_forest = Inf, seed = 1) {
@@ -118,7 +120,8 @@ aef_species_model <- function(data, features = NULL, trees = 500,
   structure(list(
     model = m, features = features, classes = levels(data$class),
     conifer = vapply(split(data$conifer, data$class), function(z) z[1], logical(1)),
-    n = as.vector(table(data$class))
+    n = as.vector(table(data$class)),
+    ids = if ("patch_id" %in% names(data)) as.character(data$patch_id)
   ), class = "aef_species_model")
 }
 
@@ -218,17 +221,28 @@ aef_dimension_importance <- function(model, data, repeats = 3, seed = 1) {
 #'   not forest. Default: heath (`LA4`) and herbaceous formation (`LA6`).
 #' @param crs Target CRS, see [aef_fetch()].
 #' @param cache_dir,index See [aef_fetch()].
+#' @param lidar_dir Cache of the LiDAR HD tiles, see [lidar_download()]; used
+#'   when `model` comes from [aef_lidar_model()].
+#' @param workers Parallel workers for the LiDAR metrics.
 #' @return A SpatRaster with two layers: `class` (categorical, code 0 for the
 #'   first class) and `confidence` (highest probability, 0 to 100). The class
 #'   names, groups, year and attribution are kept as metadata tags and
-#'   written with the file by [aef_species_products()].
+#'   written with the file by [aef_species_products()]. With an
+#'   [aef_lidar_model()], the pixels covered by LiDAR HD are classified by
+#'   the stacked model, the others by its AlphaEarth model; the `LIDAR` tag
+#'   gives the share of pixels and the flight dates.
 #' @export
 aef_predict_species <- function(model, aoi, year, forest = NULL,
                                 exclude_codes = c("LA4", "LA6"), crs = 2154,
-                                cache_dir = aef_cache_dir(), index = NULL) {
-  if (!inherits(model, "aef_species_model")) {
-    cli::cli_abort("{.arg model} must come from {.fn aef_species_model}.")
+                                cache_dir = aef_cache_dir(), index = NULL,
+                                lidar_dir = file.path(aef_cache_dir(), "lidarhd"),
+                                workers = 1) {
+  empile <- inherits(model, "aef_lidar_model")
+  if (!inherits(model, "aef_species_model") && !empile) {
+    cli::cli_abort("{.arg model} must come from {.fn aef_species_model} or {.fn aef_lidar_model}.")
   }
+  modele <- model
+  if (empile) model <- model$base
   if (length(year) != 1L) cli::cli_abort("{.arg year} must be a single year.")
   emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
   manque <- setdiff(model$features, names(emb))
@@ -254,7 +268,44 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
           confidence = round(100 * apply(p, 1, max)))
   })
   names(out) <- c("class", "confidence")
-  .etiqueter(out, model$classes, model$conifer[model$classes], year, masque)
+  lid <- if (empile) .affiner_lidar(out, emb, modele, aoi, lidar_dir, workers)
+  if (!is.null(lid)) out <- lid$carte
+  out <- .etiqueter(out, model$classes, model$conifer[model$classes], year, masque)
+  if (!is.null(lid)) terra::metags(out) <- c(LIDAR = lid$tag)
+  out
+}
+
+# Reclasse avec le modele empile les pixels couverts par le LiDAR HD.
+.affiner_lidar <- function(out, emb, modele, aoi, lidar_dir, workers) {
+  cellules <- which(!is.na(terra::values(out[["class"]], mat = FALSE)))
+  xy <- terra::xyFromCell(out, cellules)
+  pts <- sf::st_as_sf(data.frame(x = xy[, 1], y = xy[, 2]), coords = c("x", "y"),
+                      crs = terra::crs(out))
+  dalles <- tryCatch(lidar_tiles(aoi), error = function(e) {
+    cli::cli_alert_warning("LiDAR HD metadata unavailable: {conditionMessage(e)}")
+    NULL
+  })
+  if (is.null(dalles) || !nrow(dalles)) {
+    cli::cli_alert_info("No LiDAR HD over the area: AlphaEarth model only.")
+    return(list(carte = out, tag = "0 % des pixels (pas de LiDAR HD)"))
+  }
+  met <- lidar_metrics(pts, tiles = dalles, cache_dir = lidar_dir, workers = workers)
+  ok <- stats::complete.cases(met[, modele$lidar_features])
+  if (any(ok)) {
+    x <- cbind(terra::extract(emb, cellules[ok])[, modele$base$features, drop = FALSE],
+               met[ok, modele$lidar_features, drop = FALSE])
+    p <- .probas_lidar(modele, x)
+    cl <- out[["class"]]; cf <- out[["confidence"]]
+    cl[cellules[ok]] <- max.col(p, "first") - 1L
+    cf[cellules[ok]] <- round(100 * apply(p, 1, max))
+    out <- c(cl, cf)
+    names(out) <- c("class", "confidence")
+  }
+  d <- range(met$date_vol[ok], na.rm = TRUE)
+  tag <- sprintf("%.0f %% des pixels%s", 100 * mean(ok),
+                 if (any(ok)) sprintf(", vols du %s au %s", format(d[1], "%d/%m/%Y"), format(d[2], "%d/%m/%Y")) else "")
+  cli::cli_alert_success("LiDAR HD: {tag}")
+  list(carte = out, tag = tag)
 }
 
 # Pose les niveaux, la palette et les etiquettes d'une carte des essences.
@@ -324,9 +375,11 @@ aef_read_species_map <- function(x, confidence = NULL) {
   carte <- c(carte, conf)
   names(carte) <- c("class", "confidence")
   carte <- terra::toMemory(carte)
-  .etiqueter(carte, classes, conifer[order(codes)],
-             tags$ANNEE_EMBEDDINGS %||% NA, tags$MASQUE_FORET %||% "none",
-             tags$DATE_PREDICTION %||% format(Sys.Date()))
+  carte <- .etiqueter(carte, classes, conifer[order(codes)],
+                      tags$ANNEE_EMBEDDINGS %||% NA, tags$MASQUE_FORET %||% "none",
+                      tags$DATE_PREDICTION %||% format(Sys.Date()))
+  if (!is.null(tags$LIDAR)) terra::metags(carte) <- c(LIDAR = tags$LIDAR)
+  carte
 }
 
 #' GIS-ready species products
@@ -627,7 +680,7 @@ aef_check_species_map <- function(map, bdforet = NULL, oso = NULL, threshold = 5
   terra::coltab(r) <- data.frame(value = codes, col = .couleur(codes))
   terra::metags(r) <- unlist(tags[intersect(names(tags), c(
     "ATTRIBUTION", "CLASSES", "GROUPES", "MASQUE_FORET", "DATE_PREDICTION",
-    "ANNEE_EMBEDDINGS", "LISSAGE"))])
+    "ANNEE_EMBEDDINGS", "LISSAGE", "LIDAR"))])
   terra::writeRaster(r, fichier, datatype = "INT1U", NAflag = .NODATA_CLASSE,
                      gdal = c("COMPRESS=DEFLATE", "TILED=YES"), overwrite = TRUE)
   writeLines(.qml_classes(classes), .qml(fichier), useBytes = TRUE)

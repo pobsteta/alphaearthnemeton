@@ -15,6 +15,7 @@ aef_species_report(
   training = NULL,
   labels = NULL,
   check = NULL,
+  lidar = NULL,
   settings = list()
 )
 }
@@ -42,6 +43,9 @@ matrices and scores of the direct model.}
 \item{labels}{Optional points of \code{\link[=bdforet_labels]{bdforet_labels()}} (map and draw summary).}
 
 \item{check}{Optional result of \code{\link[=aef_check_species_map]{aef_check_species_map()}}.}
+
+\item{lidar}{Optional result of \code{\link[=aef_lidar_benchmark]{aef_lidar_benchmark()}}: the map was made
+with an \code{\link[=aef_lidar_model]{aef_lidar_model()}}.}
 
 \item{settings}{Named list shown in the settings table and used in the
 text: \code{radius_km}, \code{exclusion_m}, \code{block_km}, \code{exclude_codes},

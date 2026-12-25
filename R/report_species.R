@@ -29,6 +29,8 @@
 #'   `polygon` or `block` when known).
 #' @param labels Optional points of [bdforet_labels()] (map and draw summary).
 #' @param check Optional result of [aef_check_species_map()].
+#' @param lidar Optional result of [aef_lidar_benchmark()]: the map was made
+#'   with an [aef_lidar_model()].
 #' @param settings Named list shown in the settings table and used in the
 #'   text: `radius_km`, `exclusion_m`, `block_km`, `exclude_codes`,
 #'   `merges` (character), `label_year`, `squares` (national source).
@@ -37,7 +39,7 @@
 aef_species_report <- function(products, file, zone_name = basename(products),
                                source = c("bdforet", "national", "pureforest"), model = NULL,
                                benchmark = NULL, importance = NULL, training = NULL,
-                               labels = NULL, check = NULL, settings = list()) {
+                               labels = NULL, check = NULL, lidar = NULL, settings = list()) {
   source <- match.arg(source)
   nat <- source == "national"
   bdf <- source %in% c("bdforet", "national")
@@ -102,7 +104,9 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       sprintf("*Zone tenue \u00e0 l'\u00e9cart.* Les points \u00e0 moins de %s m de la zone ne servent pas \u00e0 l'apprentissage.", .fr(settings$exclusion_m %||% 500, 0)),
       sprintf("*Variables.* Pour chaque point, les 64 valeurs de l'embedding annuel AlphaEarth %s du pixel de 10 m.", annee),
       "*Mod\u00e8le.* For\u00eat al\u00e9atoire, valid\u00e9e par validation crois\u00e9e sur des carr\u00e9s entiers de 10 km.",
-      "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.")))
+      "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.",
+      if (!is.null(lidar)) sprintf("*LiDAR HD.* Pour %s points d'apprentissage, %d mesures du nuage de points LiDAR HD de l'IGN sont calcul\u00e9es dans une fen\u00eatre de 20 m : hauteurs, profil vertical, couvert, \u00e9chos multiples et intensit\u00e9s. Un second mod\u00e8le apprend de ces mesures et des probabilit\u00e9s du mod\u00e8le AlphaEarth. Il classe les pixels de la zone couverts par le LiDAR HD ; les autres gardent la pr\u00e9diction AlphaEarth.",
+                                   .fr(lidar$summary$n_patches[1], 0), length(LIDAR_VARIABLES)))))
   } else if (bdf) {
     H <- c(H, .ty_puces(c(
       sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans un rayon de %s km autour de la zone, \u00e0 plus de 20 m du bord des polygones.", .fr(settings$radius_km %||% NA, 0)),
@@ -134,6 +138,9 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (length(merges)) reg <- rbind(reg, data.frame(r = paste("Regroupement", seq_along(merges)), v = merges))
   if (!is.null(prod$date_prediction)) reg <- rbind(reg, data.frame(r = "Date de pr\u00e9diction", v = .date_fr(prod$date_prediction)))
   masque <- .tags(carte)$MASQUE_FORET %||% "aucun"
+  if (!is.null(lidar) || !is.null(.tags(carte)$LIDAR)) {
+    reg <- rbind(reg, data.frame(r = "Pixels class\u00e9s avec le LiDAR HD", v = .tags(carte)$LIDAR %||% "aucun"))
+  }
   reg <- rbind(reg, data.frame(r = c("Masque for\u00eat", "Lissage de la carte"),
                                v = c(masque, sprintf("filtre majoritaire %d x %d pixels, taches de moins de %s ha fusionn\u00e9es",
                                                      prod$fenetre, prod$fenetre, .fr(prod$surface_min_ha, 2)))))
@@ -208,6 +215,26 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     if (bdf) H <- c(H, .ty_note("La validation mesure l'accord avec la BD For\u00eat sur des blocs que le mod\u00e8le n'a pas appris. Elle ne mesure pas l'accord avec le terrain."))
   } else {
     manque <- c(manque, "les matrices de confusion")
+  }
+  if (!is.null(lidar)) {
+    r <- lidar$summary
+    g <- lidar$gain
+    H <- c(H, .ty_h2("Apport du LiDAR HD"),
+           .ty_p(sprintf("Validation crois\u00e9e par carr\u00e9s sur les %s points couverts par le LiDAR HD : les deux mod\u00e8les sont jug\u00e9s sur les m\u00eames points. Le LiDAR ajoute %s points de pr\u00e9cision \u00e9quilibr\u00e9e (intervalle \u00e0 95 %% : %s \u00e0 %s).",
+                         .fr(r$n_patches[1], 0), .fr(100 * g$gain, 1), .fr(100 * g$gain_low, 1), .fr(100 * g$gain_high, 1))),
+           .ty_table(data.frame(r$model, .pct(r$bacc, 1), sprintf("%s \u00e0 %s", .pct(r$bacc_low, 1), .pct(r$bacc_high, 1)), .pct(r$oa, 1)),
+                     c("Mod\u00e8le", "Pr\u00e9cision \u00e9quilibr\u00e9e", "Intervalle \u00e0 95 %", "Pr\u00e9cision globale"),
+                     largeurs = c(2, 1.3, 1.5, 1.3)))
+    bc <- lidar$by_class
+    a <- bc[bc$model == "AlphaEarth", ]
+    b <- bc[bc$model != "AlphaEarth", ]
+    b <- b[match(a$class, b$class), ]
+    o <- order(-(b$recall - a$recall))
+    H <- c(H, .ty_table(data.frame(a$class[o], .fr(a$recall[o], 2), .fr(b$recall[o], 2),
+                                   sub("\\.", ",", sprintf("%+.0f", 100 * (b$recall[o] - a$recall[o]))), .fr(a$n_patches[o], 0)),
+                        c("Essence", "Rappel AlphaEarth", "Rappel avec LiDAR", "Gain (points)", "Points"),
+                        largeurs = c(2.4, 1.1, 1.1, 1, 0.8)),
+           .ty_note("Le gain porte surtout sur les essences dont la structure du couvert diff\u00e8re : il est \u00e0 lire essence par essence."))
   }
 
   # 4. Dimensions
@@ -329,6 +356,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     "*Essences absentes ou rares.* Une essence sans \u00e9tiquettes ne peut pas \u00eatre pr\u00e9dite ; une essence peu repr\u00e9sent\u00e9e est souvent rang\u00e9e dans une essence voisine.",
     "*Confiance.* Elle mesure l'accord entre les arbres du mod\u00e8le, pas la probabilit\u00e9 d'avoir raison sur le terrain.",
     "*Embeddings annuels.* Chaque vecteur r\u00e9sume une ann\u00e9e enti\u00e8re ; la carte ne date aucun \u00e9v\u00e9nement.")
+  if (!is.null(lidar)) lim <- c(lim, "*LiDAR HD.* Les vols datent de 2021 \u00e0 2026 et pas de l'ann\u00e9e des embeddings : une coupe ou une plantation faite entre-temps brouille la pr\u00e9diction. Les vols ont lieu avec ou sans feuilles selon les r\u00e9gions ; le mod\u00e8le l'a appris, mais un vol d'hiver distingue moins bien certains feuillus.")
   if (nat) lim <- c("*Transposition.* Le mod\u00e8le national reconna\u00eet mieux une essence dans une r\u00e9gion o\u00f9 il en a vu : sur une grande r\u00e9gion absente de l'apprentissage, la pr\u00e9cision \u00e9quilibr\u00e9e baisse d'environ 20 points.", lim)
   lim <- c(if (bdf) "*R\u00e9f\u00e9rence unique.* \u00c9tiquettes, validation et contr\u00f4le viennent tous de la BD For\u00eat V2 (photo-interpr\u00e9tation de 2007 \u00e0 2018). Des placettes de terrain restent n\u00e9cessaires pour juger la carte."
            else "*Effet de r\u00e9gion.* PureForest couvre surtout le sud de la France. Les embeddings d\u00e9crivent aussi le climat et la station : un bon score de validation ne garantit pas une bonne carte ailleurs.", lim)

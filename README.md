@@ -104,6 +104,33 @@ Vérifié contre les scripts Python sur les mêmes données : carte, produits et
 contrôle identiques (parcelles 2024), fiches UGF identiques (50 UGF),
 perturbations de Velars 2019-2021 identiques (seuils, taches, feux, BDIFF).
 
+## LiDAR HD (option)
+
+Avec `lidar=oui`, les pixels couverts par le LiDAR HD de l'IGN sont classés
+par un modèle empilé : les probabilités AlphaEarth (hors sac) et 23 mesures du
+nuage de points dans une fenêtre de 20 m (hauteurs, profil vertical,
+pénétration, échos multiples, intensité) entrent dans une seconde forêt
+aléatoire. Les mesures d'apprentissage (`lidar_nuage.csv`, 12 600 points du
+jeu national) viennent de `reference_lidar_nationale.R` et `lidar_nuage.py` ;
+sur la zone, les dalles (100 à 250 Mo) sont téléchargées une fois dans le
+cache et lues en R par `lidR`.
+
+```sh
+Rscript "$S" carte zone=ma_foret.gpkg annee=2024 lidar=oui
+```
+
+| Points couverts par le LiDAR (12 325) | Précision équilibrée |
+|---|---|
+| AlphaEarth seul | 0,642 |
+| AlphaEarth + LiDAR (empilé) | 0,679 (+3,7, IC 95 % +3,1 à +4,4) |
+
+Gains surtout sur les pins (maritime, laricio, à crochets, sylvestre) et le
+robinier. Mais le rappel du chêne baisse (0,70 → 0,63) au profit du
+châtaignier : sur les parcelles 2024, dominées par le chêne, l'accord avec les
+peuplements purs de la BD Forêt passe de 77 % à 73 %. D'où l'option
+désactivée par défaut. Fonctions : `lidar_tiles()`, `lidar_download()`,
+`lidar_metrics()`, `aef_lidar_model()`, `aef_lidar_benchmark()`.
+
 ## Accès
 
 Google déclare le bucket en « requester pays » ; les requêtes anonymes étaient

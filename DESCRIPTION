@@ -25,6 +25,8 @@ Imports:
     utils
 Suggests:
     httr2,
+    lidR,
+    parallel,
     ranger,
     testthat (>= 3.0.0),
     withr

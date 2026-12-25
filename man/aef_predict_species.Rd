@@ -12,7 +12,9 @@ aef_predict_species(
   exclude_codes = c("LA4", "LA6"),
   crs = 2154,
   cache_dir = aef_cache_dir(),
-  index = NULL
+  index = NULL,
+  lidar_dir = file.path(aef_cache_dir(), "lidarhd"),
+  workers = 1
 )
 }
 \arguments{
@@ -31,12 +33,20 @@ not forest. Default: heath (\code{LA4}) and herbaceous formation (\code{LA6}).}
 \item{crs}{Target CRS, see \code{\link[=aef_fetch]{aef_fetch()}}.}
 
 \item{cache_dir, index}{See \code{\link[=aef_fetch]{aef_fetch()}}.}
+
+\item{lidar_dir}{Cache of the LiDAR HD tiles, see \code{\link[=lidar_download]{lidar_download()}}; used
+when \code{model} comes from \code{\link[=aef_lidar_model]{aef_lidar_model()}}.}
+
+\item{workers}{Parallel workers for the LiDAR metrics.}
 }
 \value{
 A SpatRaster with two layers: \code{class} (categorical, code 0 for the
 first class) and \code{confidence} (highest probability, 0 to 100). The class
 names, groups, year and attribution are kept as metadata tags and
-written with the file by \code{\link[=aef_species_products]{aef_species_products()}}.
+written with the file by \code{\link[=aef_species_products]{aef_species_products()}}. With an
+\code{\link[=aef_lidar_model]{aef_lidar_model()}}, the pixels covered by LiDAR HD are classified by
+the stacked model, the others by its AlphaEarth model; the \code{LIDAR} tag
+gives the share of pixels and the flight dates.
 }
 \description{
 Fetches the AlphaEarth embeddings of \code{year} over \code{aoi} with \code{\link[=aef_fetch]{aef_fetch()}}

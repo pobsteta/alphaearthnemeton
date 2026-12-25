@@ -27,7 +27,9 @@ predictors; optionally \code{forest}.}
 \value{
 An \code{aef_species_model}: \code{model} (ranger), \code{features}, \code{classes}
 (the class names; the map code of a class is its position minus one),
-\code{conifer} (logical, named by class) and \code{n} (rows per class).
+\code{conifer} (logical, named by class), \code{n} (rows per class) and \code{ids}
+(the \code{patch_id} of the training rows, in the order of the out-of-bag
+predictions of \code{model}, when \code{data} has that column).
 }
 \description{
 A probability random forest on the embedding dimensions. Each class weighs

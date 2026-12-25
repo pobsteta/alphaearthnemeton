@@ -1,5 +1,13 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- LiDAR HD en option (`lidar=oui` du lanceur, désactivé par défaut) :
+  `lidar_tiles()`, `lidar_download()`, `lidar_metrics()` (23 mesures du nuage
+  dans une fenêtre de 20 m, lues par lidR, identiques à `lidar_nuage.py`),
+  `aef_lidar_model()` (modèle empilé : probabilités AlphaEarth hors sac +
+  mesures LiDAR), `aef_lidar_benchmark()`. Précision équilibrée 0,642 → 0,679
+  sur 12 325 points, mais rappel du chêne en baisse au profit du châtaignier.
+  Rapport : part des pixels classés avec le LiDAR, dates de vol, validation.
+
 - Jeu d'apprentissage national : `inst/scripts/reference_bdforet_nationale.R`
   (points BD Forêt V2 mono-essence dans 276 carrés de 10 km répartis dans les
   11 GRECO, carrés calés sur les blocs des tuiles AlphaEarth). Devient la

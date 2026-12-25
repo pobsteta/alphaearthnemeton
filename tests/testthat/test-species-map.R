@@ -98,6 +98,14 @@ test_that("map, products and checks run end to end on simulated tiles", {
     tr$carre <- sprintf("C%02d", seq_len(nrow(tr)) %% 7)
     suppressMessages(aef_species_report("out", "rapport_nat.pdf", zone_name = "test", source = "national",
                                         model = m, check = ch, training = tr,
+                                        lidar = list(
+                                          summary = data.frame(model = c("AlphaEarth", "AlphaEarth + LiDAR"), n_patches = 300,
+                                                               n_forests = 30, oa = c(0.6, 0.65), bacc = c(0.6, 0.63),
+                                                               bacc_low = c(0.55, 0.58), bacc_high = c(0.65, 0.68)),
+                                          gain = data.frame(gain = 0.03, gain_low = 0.01, gain_high = 0.05),
+                                          by_class = data.frame(model = rep(c("AlphaEarth", "AlphaEarth + LiDAR"), each = 3),
+                                                                class = rep(m$classes, 2), n_patches = 100,
+                                                                recall = c(0.6, 0.5, 0.7, 0.65, 0.6, 0.66))),
                                         settings = list(squares = 7, exclusion_m = 500)))
     expect_gt(file.size("rapport_nat.pdf"), 10000)
 

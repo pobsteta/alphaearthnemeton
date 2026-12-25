@@ -15,7 +15,13 @@
 #                  sans les classes fourre-tout « Autre ... » sauf fourre_tout=oui),
 #                  BD Foret V2 autour de la zone (source=bdforet) ou placettes
 #                  PureForest (source=pureforest, reference_rf_pureforest.R) ;
-#                  modele, validation, carte, produits, controle et rapport PDF
+#                  modele, validation, carte, produits, controle et rapport PDF.
+#                  Avec source=national et lidar=oui (defaut : non), les pixels
+#                  couverts par le LiDAR HD sont classes par un modele empile
+#                  AlphaEarth + nuage de points (table lidar_nuage.csv du jeu
+#                  national, voir reference_lidar_nationale.R ; dalles
+#                  telechargees une fois dans le cache, 100 a 250 Mo chacune ;
+#                  processus= calculs en parallele, memoire multipliee)
 #   fiches         une page par UGF avec orthophotos et dates de vol IGN
 #   zone           ecrit un carre autour d'un point (<nom>.gpkg)
 #   perturbations  coupes rases et feux d'une annee a l'autre, rapport PDF
@@ -29,6 +35,7 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              fusions = "", exclues = "", codes_exclus = "LA4,LA6", masque = "oui",
              fenetre = "3", surface_min_ha = "0.5", oso = "", pureforest = "data/rf_pureforest",
              national = "data/national", fourre_tout = "non",
+             lidar = "non", lidar_table = "", processus = "1",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
@@ -122,8 +129,33 @@ if (etape == "carte") {
   bench <- garde("validation", aef_rf_benchmark(donnees, trees = as.integer(args$arbres)))
   print(bench$summary)
   modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres)))
+  if (is.null(modele$ids) && "patch_id" %in% names(donnees)) {
+    # Modele d'une version precedente : sans les lignes, pas d'empilement LiDAR.
+    file.remove(rds("modele"))
+    modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres)))
+  }
+  nuage <- NULL
+  if (args$source == "national" && oui(args$lidar)) {
+    f <- if (nzchar(args$lidar_table)) args$lidar_table else file.path(args$national, "lidar_nuage.csv")
+    if (file.exists(f)) {
+      nuage <- utils::read.csv(f, stringsAsFactors = FALSE)
+      nuage <- nuage[nuage$patch_id %in% donnees$patch_id, ]
+      message(nrow(nuage), " points d'apprentissage avec LiDAR HD")
+    } else {
+      message(f, " absent : carte sans LiDAR (voir reference_lidar_nationale.R)")
+    }
+  }
+  bench_lidar <- NULL
+  if (!is.null(nuage)) {
+    bench_lidar <- garde("validation_lidar", aef_lidar_benchmark(donnees, nuage, trees = as.integer(args$arbres)))
+    print(bench_lidar$summary)
+    modele_carte <- garde("modele_lidar", aef_lidar_model(modele, donnees, nuage, trees = as.integer(args$arbres)))
+  } else {
+    modele_carte <- modele
+  }
   imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ]))
-  carte <- aef_predict_species(modele, zone, annee, forest = masque, exclude_codes = codes)
+  carte <- aef_predict_species(modele_carte, zone, annee, forest = masque, exclude_codes = codes,
+                               workers = as.integer(args$processus))
   prod <- file.path(dossier, "livrables")
   aef_species_products(carte, zone, prod, window = as.integer(args$fenetre),
                        min_area = as.numeric(args$surface_min_ha))
@@ -131,7 +163,7 @@ if (etape == "carte") {
                                 bdforet = masque, oso = oso)
   aef_species_report(prod, file.path(prod, sprintf("rapport_essences_%s_%s.pdf", nom_zone, annee)),
                      zone_name = nom_zone, source = args$source, model = modele, benchmark = bench,
-                     importance = imp, training = donnees, labels = etiq, check = ctrl,
+                     importance = imp, training = donnees, labels = etiq, check = ctrl, lidar = bench_lidar,
                      settings = c(reglages, list(radius_km = as.numeric(args$rayon_km),
                                      exclusion_m = as.numeric(args$exclusion_m),
                                      block_km = as.numeric(args$bloc_km),
