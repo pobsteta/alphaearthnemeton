@@ -12,7 +12,9 @@
   dans une fenêtre de 20 m, lues par lidR, identiques à `lidar_nuage.py`),
   `aef_lidar_model()` (modèle empilé : probabilités AlphaEarth hors sac +
   mesures LiDAR), `aef_lidar_benchmark()`. Précision équilibrée 0,642 → 0,679
-  sur 12 325 points, mais rappel du chêne en baisse au profit du châtaignier.
+  sur 12 325 points (0,643 → 0,693 avec la pondération par la fréquence
+  locale), mais rappel du chêne en baisse : recommandé pour les forêts
+  résineuses ou mélangées.
   Rapport : part des pixels classés avec le LiDAR, dates de vol, validation.
 
 - Jeu d'apprentissage national : `inst/scripts/reference_bdforet_nationale.R`

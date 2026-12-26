@@ -139,17 +139,29 @@ cache et lues en R par `lidR`.
 Rscript "$S" carte zone=ma_foret.gpkg annee=2024 lidar=oui
 ```
 
-| Points couverts par le LiDAR (12 325) | Précision équilibrée |
-|---|---|
-| AlphaEarth seul | 0,642 |
-| AlphaEarth + LiDAR (empilé) | 0,679 (+3,7, IC 95 % +3,1 à +4,4) |
+Validation croisée par carrés sur les 12 348 points couverts par le LiDAR
+(avec ou sans la pondération par la fréquence locale, α = 0,25) :
 
-Gains surtout sur les pins (maritime, laricio, à crochets, sylvestre) et le
-robinier. Mais le rappel du chêne baisse (0,70 → 0,63) au profit du
-châtaignier : sur les parcelles 2024, dominées par le chêne, l'accord avec les
-peuplements purs de la BD Forêt passe de 77 % à 73 %. D'où l'option
-désactivée par défaut. Fonctions : `lidar_tiles()`, `lidar_download()`,
-`lidar_metrics()`, `aef_lidar_model()`, `aef_lidar_benchmark()`.
+| Variante | Précision équilibrée | Précision globale | Surface juste |
+|---|---|---|---|
+| AlphaEarth | 0,643 | 0,659 | 76 % |
+| AlphaEarth + fréquence | 0,643 | 0,664 | 84 % |
+| AlphaEarth + LiDAR | 0,683 | 0,694 | 77 % |
+| AlphaEarth + LiDAR + fréquence | 0,693 | 0,710 | 83 % |
+
+Avec la pondération, le LiDAR apporte +5,0 points de précision équilibrée
+(IC 95 % +4,2 à +5,8), surtout sur les essences moins fréquentes : rappel du
+châtaignier 0,50 → 0,62, robinier 0,10 → 0,25, mélèze 0,53 → 0,63, pin
+laricio 0,52 → 0,62, pin maritime 0,68 → 0,77. En surface juste, les deux font
+jeu égal, et le rappel du chêne baisse (0,78 → 0,73) : sur les parcelles 2024,
+dominées par le chêne, l'accord avec les peuplements purs de la BD Forêt est
+de 89 % sans LiDAR, 86 % avec.
+
+L'option reste donc désactivée par défaut : `lidar=oui` est recommandé pour
+les forêts résineuses ou mélangées, pas pour une chênaie. Elle coûte le
+téléchargement des dalles et environ 15 minutes de plus pour 500 ha.
+Fonctions : `lidar_tiles()`, `lidar_download()`, `lidar_metrics()`,
+`aef_lidar_model()`, `aef_lidar_benchmark()`.
 
 ## Accès
 
