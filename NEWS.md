@@ -1,5 +1,55 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Pondération par la fréquence locale des essences (`frequence=oui` du
+  lanceur, par défaut) : `aef_species_prior()` (part de surface des
+  peuplements purs de la BD Forêt à 10 km, puissance `alpha = 0.25`),
+  argument `prior` de `aef_predict_species()`. Validation croisée nationale :
+  précision équilibrée 0,680 → 0,706, surface juste 77 % → 84 %. Parcelles
+  2024 : accord avec les peuplements purs de la BD Forêt 77 % → 89 %.
+
+- LiDAR HD en option (`lidar=oui` du lanceur, désactivé par défaut) :
+  `lidar_tiles()`, `lidar_download()`, `lidar_metrics()` (23 mesures du nuage
+  dans une fenêtre de 20 m, lues par lidR, identiques à `lidar_nuage.py`),
+  `aef_lidar_model()` (modèle empilé : probabilités AlphaEarth hors sac +
+  mesures LiDAR), `aef_lidar_benchmark()`. Précision équilibrée 0,642 → 0,679
+  sur 12 325 points (0,643 → 0,693 avec la pondération par la fréquence
+  locale), mais rappel du chêne en baisse : recommandé pour les forêts
+  résineuses ou mélangées.
+  Rapport : part des pixels classés avec le LiDAR, dates de vol, validation.
+
+- Jeu d'apprentissage national : `inst/scripts/reference_bdforet_nationale.R`
+  (points BD Forêt V2 mono-essence dans 276 carrés de 10 km répartis dans les
+  11 GRECO, carrés calés sur les blocs des tuiles AlphaEarth). Devient la
+  source par défaut du lanceur (`source=national`, sans les classes « Autre … »
+  sauf `fourre_tout=oui`) ; `aef_species_report(source = "national")`.
+- Carte des essences en R (portage de `essences_alphaearth.py` : `entrainer`,
+  `predire`, `produits`, et de `verifier_carte.py`) :
+  `aef_merge_classes()`, `aef_species_model()`, `aef_dimension_importance()`,
+  `aef_predict_species()`, `aef_read_species_map()`, `aef_species_products()`
+  (cartes brute, de confiance et lissée, polygones, synthèse par parcelle,
+  styles QGIS), `aef_check_species_map()` (BD Forêt, OSO, confiance). Sur une
+  carte de la chaîne Python, produits et contrôles identiques.
+- Rapports PDF sans LaTeX : Typst (celui de Quarto, ou un `typst` installé).
+  `aef_species_report()` : portage de `rapport_pdf.py` (méthode, étiquettes,
+  validation, dimensions, cartes, parcelles, contrôles, limites, fichiers).
+- Fiches par UGF : `aef_ugf_sheets()`, portage de `rapport_ugf.py` (carte non
+  lissée, orthophotos IGN couleurs naturelles et infrarouge, dates de vol du
+  graphe de mosaïquage). Accès IGN : `ign_orthophoto()`, `ign_shooting_dates()`.
+- Rapport des perturbations : `aef_disturbance_report()`, portage de la
+  commande `rapport` de `perturbations_alphaearth.py` (bilan par paire, feux
+  de référence, BDIFF, état de la forêt, cartes du score, fiches par tache).
+- Coupes rases et feux (portage de `perturbations_alphaearth.py` : `zone`,
+  `feux`, `bdiff`, `detecter`) : `aef_zone()`, `effis_fires()` (shapefile
+  zippé, CRS forcé à WGS84, comme firexpovulnR), `bdiff_fires()` (export
+  annuel de la BDIFF, localisation à la commune), `aef_disturbances()`
+  (distance cosinus d'une année à l'autre, seuil robuste ou réglé sur un feu,
+  taches nommées feu / coupe rase / autre changement, rattachement BDIFF).
+  Sur Velars-sur-Ouche 2019-2021 : résultats identiques à la chaîne Python.
+- BD Forêt V2 (portage des sous-commandes `bdforet` et `etiquettes`) :
+  `bdforet_fetch()` (WFS de la Géoplateforme, dalles recoupées quand le
+  serveur plafonne) et `bdforet_labels()` (points d'apprentissage dans les
+  postes mono-essence, filtre OSO, blocs spatiaux pour la validation).
+  `aef_extract()` accepte aussi des points.
 - `aef_extract()` : embedding moyen par polygone, par blocs, sans mosaïque
   nationale.
 - `pureforest_patches()` : patchs PureForest (IGN) avec leur essence, leur
