@@ -22,6 +22,11 @@
 #                  national, voir reference_lidar_nationale.R ; dalles
 #                  telechargees une fois dans le cache, 100 a 250 Mo chacune ;
 #                  processus= calculs en parallele, memoire multipliee).
+#                  annees_modele=2020,2021,2022,2023,2024 : modele appris sur
+#                  plusieurs annees cote a cote (source=national ou pureforest,
+#                  une table embeddings_<annee>.rds par annee ; annee= doit en
+#                  faire partie). reseaux=3 : moyenne de la foret aleatoire et de
+#                  petits reseaux de neurones.
 #                  frequence=oui (defaut) : probabilites ponderees par la part de
 #                  surface de chaque essence dans la BD Foret a frequence_km
 #                  autour de la zone (defaut 10), a la puissance alpha (0.25)
@@ -39,6 +44,7 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              fenetre = "3", surface_min_ha = "0.5", oso = "", pureforest = "data/rf_pureforest",
              national = "data/national", fourre_tout = "non",
              lidar = "non", lidar_table = "", processus = "1",
+             annees_modele = "", reseaux = "0",
              frequence = "oui", frequence_km = "10", alpha = "0.25",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
@@ -58,6 +64,10 @@ for (a in strsplit(commandArgs(trailingOnly = TRUE)[-1], "=", fixed = TRUE)) {
 oui <- function(x) tolower(x) %in% c("oui", "yes", "true", "1")
 liste <- function(x) if (nzchar(x)) trimws(strsplit(x, ",")[[1]]) else character()
 annee <- as.integer(args$annee)
+annees_modele <- sort(unique(as.integer(liste(args$annees_modele))))
+if (length(annees_modele) && !annee %in% annees_modele) stop("annee= doit faire partie de annees_modele=.")
+if (length(annees_modele) == 1L) annees_modele <- integer()
+reseaux <- as.integer(args$reseaux)
 codes <- setdiff(liste(args$codes_exclus), "AUCUN")
 dir.create(args$travail, recursive = TRUE, showWarnings = FALSE)
 lire_zone <- function() {
@@ -65,6 +75,18 @@ lire_zone <- function() {
   sf::st_read(args$zone, quiet = TRUE)
 }
 nom_zone <- tools::file_path_sans_ext(basename(args$zone))
+# Table d'apprentissage : une annee, ou plusieurs cote a cote.
+lire_tables <- function(dossier, script) {
+  ans <- if (length(annees_modele)) annees_modele else annee
+  f <- file.path(dossier, sprintf("embeddings_%s.rds", ans))
+  manque <- !file.exists(f)
+  if (any(manque)) {
+    stop(paste(f[manque], collapse = ", "), " absent : lancez d'abord ", script, " sortie=", dossier,
+         " pour annee=", paste(ans[manque], collapse = ", "))
+  }
+  t <- lapply(f, readRDS)
+  if (length(t) == 1L) t[[1]] else aef_bind_years(stats::setNames(t, ans))
+}
 options(timeout = max(600, getOption("timeout")))
 
 if (etape == "zone") {
@@ -78,7 +100,9 @@ if (etape == "zone") {
 
 if (etape == "carte") {
   zone <- lire_zone()
-  dossier <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee))
+  # Un dossier par reglage : les etapes gardees (modele, validation) en dependent.
+  suffixe <- paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux))
+  dossier <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee, suffixe))
   dir.create(dossier, recursive = TRUE, showWarnings = FALSE)
   rds <- function(n) file.path(dossier, paste0(n, ".rds"))
   garde <- function(n, expr) {
@@ -95,11 +119,7 @@ if (etape == "carte") {
   if (!args$source %in% sources) stop("source= : une valeur parmi ", paste(sources, collapse = ", "), ".")
   reglages <- list()
   if (args$source == "national") {
-    f <- file.path(args$national, sprintf("embeddings_%s.rds", annee))
-    if (!file.exists(f)) {
-      stop(f, " absent : lancez d'abord reference_bdforet_nationale.R sortie=", args$national, " annee=", annee)
-    }
-    donnees <- readRDS(f)
+    donnees <- lire_tables(args$national, "reference_bdforet_nationale.R")
     # Points proches de la zone ecartes : le controle sur la zone reste independant.
     z <- sf::st_buffer(sf::st_union(sf::st_transform(zone, 2154)), as.numeric(args$exclusion_m))
     p <- sf::st_as_sf(donnees[, c("x", "y")], coords = c("x", "y"), crs = 2154)
@@ -116,12 +136,11 @@ if (etape == "carte") {
     etiq <- garde("etiquettes", bdforet_labels(region, aoi = zone, exclusion = as.numeric(args$exclusion_m),
                                                oso = oso, exclude_codes = codes,
                                                block_km = as.numeric(args$bloc_km)))
-    emb <- garde(paste0("embeddings_", annee), aef_extract(etiq, year = annee))
+    ans <- if (length(annees_modele)) annees_modele else annee
+    emb <- garde(paste0("embeddings_", paste(ans, collapse = "_")), aef_extract(etiq, year = ans))
     donnees <- cbind(sf::st_drop_geometry(etiq), emb)
   } else {
-    f <- file.path(args$pureforest, sprintf("embeddings_%s.rds", annee))
-    if (!file.exists(f)) stop(f, " absent : lancez d'abord reference_rf_pureforest.R annee=", annee)
-    donnees <- readRDS(f)
+    donnees <- lire_tables(args$pureforest, "reference_rf_pureforest.R")
     etiq <- NULL
   }
   fus <- list()
@@ -130,13 +149,13 @@ if (etape == "carte") {
     fus[[trimws(m[1])]] <- trimws(strsplit(m[2], "+", fixed = TRUE)[[1]])
   }
   donnees <- aef_merge_classes(donnees, merge = fus, exclude = liste(args$exclues))
-  bench <- garde("validation", aef_rf_benchmark(donnees, trees = as.integer(args$arbres)))
+  bench <- garde("validation", aef_rf_benchmark(donnees, trees = as.integer(args$arbres), networks = reseaux))
   print(bench$summary)
-  modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres)))
+  modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres), networks = reseaux))
   if (is.null(modele$ids) && "patch_id" %in% names(donnees)) {
     # Modele d'une version precedente : sans les lignes, pas d'empilement LiDAR.
     file.remove(rds("modele"))
-    modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres)))
+    modele <- garde("modele", aef_species_model(donnees, trees = as.integer(args$arbres), networks = reseaux))
   }
   nuage <- NULL
   if (args$source == "national" && oui(args$lidar)) {
@@ -164,7 +183,8 @@ if (etape == "carte") {
     prior <- aef_species_prior(voisin, modele$classes, merge = fus, alpha = as.numeric(args$alpha))
     print(round(attr(prior, "area_ha")))
   }
-  imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ]))
+  imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ],
+                                                     repeats = if (length(annees_modele)) 1 else 3))
   carte <- aef_predict_species(modele_carte, zone, annee, forest = masque, exclude_codes = codes,
                                workers = as.integer(args$processus), prior = prior)
   prod <- file.path(dossier, "livrables")
@@ -182,7 +202,8 @@ if (etape == "carte") {
 }
 
 if (etape == "fiches") {
-  prod <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee), "livrables")
+  suffixe <- paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux))
+  prod <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee, suffixe), "livrables")
   if (!file.exists(file.path(prod, "produits.json"))) stop(prod, " : lancez d'abord l'etape carte.")
   aef_ugf_sheets(prod, file.path(prod, sprintf("fiches_ugf_%s_%s.pdf", nom_zone, annee)),
                  units = if (nzchar(args$ugf)) args$ugf else args$zone,

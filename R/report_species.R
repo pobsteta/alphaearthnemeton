@@ -64,14 +64,22 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   manque <- character()
   merges <- settings$merges %||% character()
 
-  # Matrices de confusion du modele direct.
+  # Matrices de confusion du modele de la carte : ensemble avec reseaux, sinon
+  # foret aleatoire directe.
+  modele_valide <- if ("ensemble" %in% benchmark$predictions$model) "ensemble" else "direct"
+  variables <- if (length(model$years)) {
+    sprintf("les %d valeurs des embeddings annuels AlphaEarth de %s", length(model$features), .ty(paste(model$years, collapse = ", ")))
+  } else {
+    sprintf("les 64 valeurs de l'embedding annuel AlphaEarth %s", annee)
+  }
+  methode <- if (length(model$networks)) "Moyenne d'une for\u00eat al\u00e9atoire et de petits r\u00e9seaux de neurones" else "For\u00eat al\u00e9atoire"
   confusions <- list()
   if (!is.null(benchmark)) {
     titres <- c(forest_cv = if (nat) "Validation crois\u00e9e par carr\u00e9s de 10 km" else if (bdf) "Validation crois\u00e9e par blocs spatiaux" else "Validation crois\u00e9e par for\u00eat",
                 official = "Lot de test (d\u00e9coupage officiel)")
     for (p in intersect(names(titres), unique(benchmark$predictions$protocol))) {
       d <- benchmark$predictions[benchmark$predictions$protocol == p &
-                                   benchmark$predictions$model == "direct", ]
+                                   benchmark$predictions$model == modele_valide, ]
       confusions[[titres[[p]]]] <- unclass(table(droplevels(d$truth), factor(d$predicted, levels = levels(d$truth))))
     }
   }
@@ -102,8 +110,8 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans %s carr\u00e9s de 10 km r\u00e9partis dans les 11 grandes r\u00e9gions \u00e9cologiques (GRECO), \u00e0 plus de 20 m du bord des polygones.", .fr(settings$squares %||% NA, 0)),
       "*Filtre OSO.* Les points dont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.",
       sprintf("*Zone tenue \u00e0 l'\u00e9cart.* Les points \u00e0 moins de %s m de la zone ne servent pas \u00e0 l'apprentissage.", .fr(settings$exclusion_m %||% 500, 0)),
-      sprintf("*Variables.* Pour chaque point, les 64 valeurs de l'embedding annuel AlphaEarth %s du pixel de 10 m.", annee),
-      "*Mod\u00e8le.* For\u00eat al\u00e9atoire, valid\u00e9e par validation crois\u00e9e sur des carr\u00e9s entiers de 10 km.",
+      sprintf("*Variables.* Pour chaque point, %s du pixel de 10 m.", variables),
+      sprintf("*Mod\u00e8le.* %s, valid\u00e9e par validation crois\u00e9e sur des carr\u00e9s entiers de 10 km.", methode),
       "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.",
       if (!is.null(lidar)) sprintf("*LiDAR HD.* Pour %s points d'apprentissage, %d mesures du nuage de points LiDAR HD de l'IGN sont calcul\u00e9es dans une fen\u00eatre de 20 m : hauteurs, profil vertical, couvert, \u00e9chos multiples et intensit\u00e9s. Un second mod\u00e8le apprend de ces mesures et des probabilit\u00e9s du mod\u00e8le AlphaEarth. Il classe les pixels de la zone couverts par le LiDAR HD ; les autres gardent la pr\u00e9diction AlphaEarth.",
                                    .fr(lidar$summary$n_patches[1], 0), length(LIDAR_VARIABLES)))))
@@ -112,8 +120,8 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans un rayon de %s km autour de la zone, \u00e0 plus de 20 m du bord des polygones.", .fr(settings$radius_km %||% NA, 0)),
       "*Filtre OSO.* Les points dont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.",
       sprintf("*Zone tenue \u00e0 l'\u00e9cart.* Les polygones \u00e0 moins de %s m de la zone ne servent pas \u00e0 l'apprentissage : le contr\u00f4le final sur la zone est ind\u00e9pendant dans l'espace.", .fr(settings$exclusion_m %||% 500, 0)),
-      sprintf("*Variables.* Pour chaque point, les 64 valeurs de l'embedding annuel AlphaEarth %s du pixel de 10 m.", annee),
-      sprintf("*Mod\u00e8le.* For\u00eat al\u00e9atoire, valid\u00e9e par validation crois\u00e9e sur des blocs spatiaux de %s km.", .fr(settings$block_km %||% 5, 0)),
+      sprintf("*Variables.* Pour chaque point, %s du pixel de 10 m.", variables),
+      sprintf("*Mod\u00e8le.* %s, valid\u00e9e par validation crois\u00e9e sur des blocs spatiaux de %s km.", methode, .fr(settings$block_km %||% 5, 0)),
       "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.")))
   } else {
     H <- c(H, .ty_puces(c(
@@ -125,8 +133,9 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   reg <- data.frame(r = c("Source des \u00e9tiquettes", "Ann\u00e9e des embeddings de la carte"),
                     v = c(if (nat) "BD For\u00eat V2 nationale, filtr\u00e9e par OSO" else if (bdf) "BD For\u00eat V2 r\u00e9gionale, filtr\u00e9e par OSO" else "PureForest (IGN)", as.character(annee)))
   if (!is.null(model)) {
-    reg <- rbind(reg, data.frame(r = "Mod\u00e8le", v = sprintf("for\u00eat al\u00e9atoire, %d arbres, %s lignes, %d classes",
-                                                                 model$model$num.trees, .fr(sum(model$n), 0), length(model$classes))))
+    reg <- rbind(reg, data.frame(r = "Mod\u00e8le", v = sprintf("for\u00eat al\u00e9atoire, %d arbres%s, %s lignes, %d classes",
+                                                                 model$model$num.trees,
+                                                                 if (length(model$networks)) sprintf(" + %d r\u00e9seaux de neurones", length(model$networks)) else "", .fr(sum(model$n), 0), length(model$classes))))
   }
   if (nat) {
     reg <- rbind(reg, data.frame(r = c("Carr\u00e9s d'apprentissage", "Blocs de validation"),
@@ -245,7 +254,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (!is.null(importance)) {
     t <- importance
     H <- c(H, .ty_h1("4. Dimensions AlphaEarth les plus utiles"),
-           .ty_p("Les 64 dimensions n'ont pas de signification physique publi\u00e9e. Ce classement dit seulement lesquelles servent au mod\u00e8le : part dans la for\u00eat al\u00e9atoire, perte de pr\u00e9cision quand la dimension est m\u00e9lang\u00e9e, et \u00e9cart entre une essence et les autres, en \u00e9carts-types."),
+           .ty_p("Les dimensions n'ont pas de signification physique publi\u00e9e. Ce classement dit seulement lesquelles servent au mod\u00e8le : part dans la for\u00eat al\u00e9atoire, perte de pr\u00e9cision quand la dimension est m\u00e9lang\u00e9e, et \u00e9cart entre une essence et les autres, en \u00e9carts-types."),
            .ty_image(.fig_importance(tmp, t), "72%"))
     cumul <- cumsum(sort(t$rf, decreasing = TRUE))
     H <- c(H, .ty_note(sprintf("%d dimensions portent la moiti\u00e9 de l'importance du mod\u00e8le et %d en portent 90 %%. M\u00e9langer une seule dimension co\u00fbte plus de 0,5 point de pr\u00e9cision \u00e9quilibr\u00e9e pour %d d'entre elles.",
@@ -515,7 +524,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   d <- utils::head(t[order(-t$rf), ], 15)
   d <- d[nrow(d):1, ]
   .figure(tmp, "importance", 5.2, 3.3, {
-    graphics::par(mar = c(2, 3, 0.5, 0.5))
+    graphics::par(mar = c(2, if (any(nchar(d$dimension) > 3)) 5.5 else 3, 0.5, 0.5))
     b <- graphics::barplot(d$rf, horiz = TRUE, names.arg = d$dimension, las = 1, border = NA,
                            col = .couleur(0), xlim = c(0, max(d$rf) * 1.18), axes = FALSE,
                            cex.names = 0.85, space = 0.45)

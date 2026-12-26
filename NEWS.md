@@ -1,5 +1,12 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Plusieurs années d'AlphaEarth et réseaux de neurones, en option
+  (`annees_modele=2020,...,2024` et `reseaux=3` du lanceur) :
+  `aef_bind_years()` (embeddings de plusieurs années côte à côte), argument
+  `networks` de `aef_species_model()` et `aef_rf_benchmark()` (réseaux en R
+  pur, moyennés avec la forêt aléatoire), plusieurs années dans
+  `aef_extract()`. Validation croisée nationale : précision équilibrée 0,795,
+  précision globale 0,800. Sans ces options, rien ne change.
 - Pondération par la fréquence locale des essences (`frequence=oui` du
   lanceur, par défaut) : `aef_species_prior()` (part de surface des
   peuplements purs de la BD Forêt à 10 km, puissance `alpha = 0.25`),

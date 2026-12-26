@@ -124,6 +124,46 @@ Sur les parcelles 2024, l'accord avec les peuplements purs de la BD Forêt
 passe de 77 % à 89 % (86 % avec le LiDAR). Une essence absente de la BD
 Forêt locale devient presque impossible à prédire.
 
+## Plusieurs années et réseaux de neurones (option)
+
+Deux réglages, désactivés par défaut, améliorent surtout les pins :
+
+- `annees_modele=2020,2021,2022,2023,2024` : le modèle reçoit les embeddings
+  de plusieurs années côte à côte (320 valeurs par pixel au lieu de 64). La
+  moyenne des années apporte beaucoup moins. Une table
+  `embeddings_<annee>.rds` est nécessaire par année.
+- `reseaux=3` : les probabilités sont la moyenne de la forêt aléatoire et de
+  trois petits réseaux de neurones (une couche de 128 neurones, écrits en R
+  pur, environ 20 s chacun).
+
+```sh
+for a in 2020 2021 2022 2023 2024; do
+  Rscript reference_bdforet_nationale.R sortie=data/national annee=$a
+done
+Rscript "$S" carte zone=ma_foret.gpkg annee=2024 \
+  annees_modele=2020,2021,2022,2023,2024 reseaux=3
+```
+
+Validation croisée nationale par carrés de 10 km (110 148 points, 14
+essences, sans la pondération par la fréquence locale) :
+
+| Modèle, 5 années | Précision équilibrée | Précision globale | Pin sylvestre | Pin laricio ou noir | Robinier |
+|---|---|---|---|---|---|
+| Forêt aléatoire seule (200 arbres) | 0,702 | 0,758 | 0,73 | 0,55 | 0,17 |
+| Réseaux seuls | 0,796 | 0,785 | 0,75 | 0,65 | 0,72 |
+| Forêt aléatoire + réseaux | 0,795 | 0,800 | 0,77 | 0,64 | 0,64 |
+
+(Colonnes par essence : rappel.) Sur le jeu de test BD Forêt v3 de l'IGN
+(juin 2026, 66 zones exclues de l'apprentissage), avec la fréquence locale,
+l'accord dans les peuplements purs atteint 89 % (87 % en équilibré). La v3
+est elle-même produite avec de l'IA : c'est un accord, pas une exactitude.
+
+Limites : une carte lit cinq fois plus de données ; une coupe pendant la
+période brouille le signal (voir `aef_disturbances()`) ; avec `lidar=oui`,
+les réseaux ne servent qu'aux pixels sans LiDAR.
+
+En R : `aef_bind_years()`, puis `aef_species_model(networks = 3)`.
+
 ## LiDAR HD (option)
 
 Avec `lidar=oui`, les pixels couverts par le LiDAR HD de l'IGN sont classés

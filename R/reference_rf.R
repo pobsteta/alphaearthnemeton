@@ -63,13 +63,17 @@ pureforest_patches <- function(gpkg, csv = NULL) {
 #'
 #' @param data Data frame with `class` (factor), `conifer` (logical),
 #'   `forest`, the predictors and, for the official protocol, `split`.
-#' @param features Names of the predictors. Default: the `A00`... columns.
+#' @param features Names of the predictors. Default: the `A00`... columns, or
+#'   the `A00_2020`... columns of [aef_bind_years()] when there are any.
 #' @param folds Number of folds of the cross-validation by forest; 0 skips it.
 #' @param max_per_forest Maximum number of training patches per forest. All
 #'   the test patches are always evaluated.
 #' @param trees Number of trees.
 #' @param bootstrap Number of bootstrap draws for the confidence interval.
 #' @param seed Random seed.
+#' @param networks Number of neural networks. Above 0, a third model,
+#'   `ensemble`, averages them with the direct random forest, as
+#'   [aef_species_model()] does.
 #' @return A list: `summary` (one row per protocol and model: overall accuracy
 #'   `oa`, balanced accuracy `bacc` with its 95 % interval, `macro_f1`,
 #'   `bacc_conifer` for broadleaf / conifer), `by_class` (recall, precision,
@@ -78,12 +82,12 @@ pureforest_patches <- function(gpkg, csv = NULL) {
 #' @export
 aef_rf_benchmark <- function(data, features = NULL, folds = 5,
                              max_per_forest = 200, trees = 500,
-                             bootstrap = 500, seed = 1) {
+                             bootstrap = 500, seed = 1, networks = 0) {
   if (!requireNamespace("ranger", quietly = TRUE)) {
     cli::cli_abort("Package {.pkg ranger} is required.")
   }
   if (inherits(data, "sf")) data <- sf::st_drop_geometry(data)
-  if (is.null(features)) features <- grep("^A[0-9]{2}$", names(data), value = TRUE)
+  if (is.null(features)) features <- .dimensions(names(data))
   manque <- setdiff(c("class", "conifer", "forest", features), names(data))
   if (length(manque) || !length(features)) {
     cli::cli_abort("Missing predictors or columns: {.val {manque}}.")
@@ -120,7 +124,7 @@ aef_rf_benchmark <- function(data, features = NULL, folds = 5,
     for (e in essais[[nom]]) {
       tr <- .plafonner(e$tr, data$forest, max_per_forest)
       p <- .rf_probas(data[tr, ], data[e$te, features, drop = FALSE],
-                      features, groupe, trees, seed)
+                      features, groupe, trees, seed, networks)
       for (mod in names(p)) {
         sorties[[length(sorties) + 1L]] <- data.frame(
           protocol = nom, model = mod, row = e$te,
@@ -199,7 +203,7 @@ aef_rf_benchmark <- function(data, features = NULL, folds = 5,
   matrix(p, nrow = nrow(neuf), dimnames = list(NULL, colnames(p)))
 }
 
-.rf_probas <- function(app, neuf, features, groupe, trees, seed) {
+.rf_probas <- function(app, neuf, features, groupe, trees, seed, networks = 0) {
   x <- app[, features, drop = FALSE]
   vide <- matrix(0, nrow(neuf), length(groupe), dimnames = list(NULL, names(groupe)))
 
@@ -214,7 +218,12 @@ aef_rf_benchmark <- function(data, features = NULL, folds = 5,
     pe <- .rf(x[s, , drop = FALSE], app$class[s], app$forest[s], neuf, trees, seed)
     hier[, colnames(pe)] <- pe * pg[, g]
   }
-  list(direct = direct, hierarchical = hier)
+  out <- list(direct = direct, hierarchical = hier)
+  if (networks > 0) {
+    r <- .reseaux(x, app$class, app$forest, networks, seed)
+    out$ensemble <- (direct + .probas_reseaux(r, neuf, names(groupe))) / 2
+  }
+  out
 }
 
 # Scores des classes presentes dans la verite.
