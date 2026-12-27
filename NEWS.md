@@ -12,7 +12,9 @@
   Hérault, Isère, Loiret, Haut-Rhin), avec leurs embeddings 2020 à 2024 et
   leur code V2. `v3=oui` du lanceur les ajoute au jeu national (par défaut
   quand les tables existent). Sept essences de plus : bouleau, saule, frêne,
-  aulne, charme, cèdre, arbousier. Leur gain n'est pas encore mesuré.
+  aulne, charme, cèdre, arbousier. Sur les 67
+  zones de test, l'accord sur 21 essences passe de 79,9 % à 84,9 % avec les
+  a priori ; aulne utilisable, frêne, charme et saule peu fiables.
   `reference_bdforet_v3_zones_test.R` prépare le jeu de contrôle : les 67
   zones du jeu de test bêta de juin 2026.
 - A priori par code BD Forêt V2 du pixel : `aef_code_prior()` et argument

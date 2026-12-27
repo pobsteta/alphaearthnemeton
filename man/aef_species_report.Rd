@@ -50,7 +50,7 @@ with an \code{\link[=aef_lidar_model]{aef_lidar_model()}}.}
 \item{settings}{Named list shown in the settings table and used in the
 text: \code{radius_km}, \code{exclusion_m}, \code{block_km}, \code{exclude_codes},
 \code{merges} (character), \code{label_year}, \code{squares} (national source),
-\code{aoa_share} and \code{aoa_threshold} (area of applicability).}
+\code{v3_points}, \code{aoa_share} and \code{aoa_threshold} (area of applicability).}
 }
 \value{
 \code{file}, invisibly.

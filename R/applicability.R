@@ -102,9 +102,19 @@ aef_applicability_map <- function(applicability, map, aoi, year,
   vus <- which(!is.na(terra::values(map[["class"]], mat = FALSE)))
   if (!length(vus)) cli::cli_abort("No classified pixel in {.arg map}.")
   emb <- emb[[applicability$features]]
-  d <- .par_lots(length(vus), function(j) {
-    .dissimilarite(applicability, as.matrix(terra::extract(emb, vus[j])))
-  })
+  # Lecture par blocs de lignes : l'extraction par cellule est tres lente sur
+  # les centaines de bandes d'un modele a plusieurs annees.
+  nc <- terra::ncol(emb)
+  lignes <- max(1L, 100000L %/% nc)
+  terra::readStart(emb)
+  on.exit(terra::readStop(emb), add = TRUE)
+  d <- do.call(rbind, lapply(seq(1L, terra::nrow(emb), by = lignes), function(l) {
+    n <- min(lignes, terra::nrow(emb) - l + 1L)
+    k <- vus[vus > (l - 1) * nc & vus <= (l - 1 + n) * nc] - (l - 1) * nc
+    if (!length(k)) return(NULL)
+    x <- terra::readValues(emb, row = l, nrows = n, mat = TRUE)[k, , drop = FALSE]
+    .par_lots(nrow(x), function(j) .dissimilarite(applicability, x[j, , drop = FALSE]))
+  }))
   out <- terra::rast(map[["class"]], nlyrs = 3, vals = NA)
   v <- matrix(NA_real_, terra::ncell(map), 3)
   v[vus, ] <- cbind(d, d[, 1] <= applicability$threshold)

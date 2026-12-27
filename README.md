@@ -250,10 +250,36 @@ années, voir `data-raw/essences_suite/RESULTATS.md`) :
 | Fréquence locale | 90,7 % | 86,0 % | 41 / 81 % | 67 / 93 % |
 | Fréquence locale + code V2 | 92,1 % | 87,6 % | 55 / 82 % | 70 / 90 % |
 
-L'apprentissage sur les cinq départements n'est pas encore évalué. Avec les
-seules 67 zones, le frêne, l'aulne et le charme restaient presque introuvables
-(rappel de 0 à 8 %) et le cèdre incertain (32 %, 5 groupes de zones). Ces
-scores mesurent un accord avec la v3, elle-même produite avec de l'IA.
+Résultats sur les mêmes zones quand le modèle apprend sur le jeu national et
+les cinq départements, sans aucun point à moins de 10 km d'une zone :
+
+| Modèle, avec les a priori | Accord, 14 essences | Équilibré, 14 | Accord, 21 essences |
+|---|---|---|---|
+| National seul, fréquence locale | 90,0 % | 89,8 % | 79,9 % |
+| + départements, 16 essences, + code V2 | 91,4 % | 91,7 % | 82,3 % |
+| **+ départements, 21 essences, + code V2** | **91,1 %** | **91,8 %** | **84,9 %** |
+| + départements, 18 essences (sans frêne, charme, saule), + code V2 | 91,3 % | 91,7 % | 84,2 % |
+
+Les cinq départements n'améliorent pas à eux seuls les 14 essences du jeu
+national (+0,2 point, non significatif) : le gain y vient du code V2. Ils
+apportent des essences nouvelles, de qualité très inégale :
+
+| Essence | Rappel | Précision | Groupes de zones |
+|---|---|---|---|
+| Aulne | 67 % | 87 % | 11 |
+| Cèdre | 79 % | 96 % | 5 |
+| Arbousier | 47 % | 100 % | 1 |
+| Bouleau | 34 % | 78 % | 30 |
+| Frêne | 16 % | 63 % | 24 |
+| Charme | 13 % | 27 % | 7 |
+| Saule | 7 % | 21 % | 12 |
+
+L'aulne est utilisable ; le cèdre et l'arbousier le semblent, sur peu de
+zones. Le bouleau est souvent manqué. Le frêne, le charme et le saule ne sont
+pas fiables. `exclues="Frêne,Charme,Saule"` les retire, sans gain mesurable
+sur les 14 essences (+0,1 point, non significatif) et avec un aulne un peu
+moins bien retrouvé (60 %) : le réglage par défaut les garde. Ces scores mesurent un
+accord avec la v3, elle-même produite avec de l'IA.
 
 ## Zone d'applicabilité (méthode CAST)
 

@@ -31,6 +31,12 @@
 #                  frequence=oui (defaut) : probabilites ponderees par la part de
 #                  surface de chaque essence dans la BD Foret a frequence_km
 #                  autour de la zone (defaut 10), a la puissance alpha (0.25)
+#                  v3=oui (defaut) : avec source=national, ajoute les points purs
+#                  de la BD Foret v3 (v3_dossier=, defaut data/v3, tables
+#                  embeddings_v3_<annee>.rds de reference_bdforet_v3.R), avec des
+#                  essences que la V2 ne distingue pas. code_v2=oui (defaut, avec v3=oui et
+#                  masque=oui) : probabilites aussi ponderees par le code BD Foret
+#                  V2 du pixel (aef_code_prior(), puissance alpha_code, 0.5)
 #                  aoa=oui (defaut) : zone d'applicabilite (methode du paquet
 #                  CAST), aoa_<annee>_l93.tif (1 dedans, 0 dehors) et
 #                  dissimilarite_<annee>_l93.tif (indice, densite de points)
@@ -54,7 +60,8 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              national = "data/national", fourre_tout = "non",
              lidar = "non", lidar_table = "", processus = "1",
              annees_modele = "", reseaux = "0",
-             frequence = "oui", frequence_km = "10", alpha = "0.25", aoa = "oui",
+             frequence = "oui", frequence_km = "10", alpha = "0.25",
+             v3 = "oui", v3_dossier = "data/v3", code_v2 = "oui", alpha_code = "0.5", aoa = "oui",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
@@ -86,9 +93,9 @@ lire_zone <- function() {
 }
 nom_zone <- tools::file_path_sans_ext(basename(args$zone))
 # Table d'apprentissage : une annee, ou plusieurs cote a cote.
-lire_tables <- function(dossier, script) {
+lire_tables <- function(dossier, script, prefixe = "embeddings_") {
   ans <- if (length(annees_modele)) annees_modele else annee
-  f <- file.path(dossier, sprintf("embeddings_%s.rds", ans))
+  f <- file.path(dossier, sprintf("%s%s.rds", prefixe, ans))
   manque <- !file.exists(f)
   if (any(manque)) {
     stop(paste(f[manque], collapse = ", "), " absent : lancez d'abord ", script, " sortie=", dossier,
@@ -98,6 +105,15 @@ lire_tables <- function(dossier, script) {
   if (length(t) == 1L) t[[1]] else aef_bind_years(stats::setNames(t, ans))
 }
 options(timeout = max(600, getOption("timeout")))
+# v3 : points de la BD Foret v3 en plus du national, si ses tables sont la.
+avec_v3 <- args$source == "national" && oui(args$v3) &&
+  all(file.exists(file.path(args$v3_dossier, sprintf("embeddings_v3_%s.rds",
+                                                     if (length(annees_modele)) annees_modele else annee))))
+# Un dossier par reglage : les etapes gardees (modele, validation) en dependent.
+suffixe_reglages <- function() {
+  paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux),
+         if (avec_v3) "_v3")
+}
 
 if (etape == "zone") {
   c0 <- as.numeric(liste(args$centre))
@@ -111,7 +127,7 @@ if (etape == "zone") {
 if (etape == "carte") {
   zone <- lire_zone()
   # Un dossier par reglage : les etapes gardees (modele, validation) en dependent.
-  suffixe <- paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux))
+  suffixe <- suffixe_reglages()
   dossier <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee, suffixe))
   dir.create(dossier, recursive = TRUE, showWarnings = FALSE)
   rds <- function(n) file.path(dossier, paste0(n, ".rds"))
@@ -130,6 +146,20 @@ if (etape == "carte") {
   reglages <- list()
   if (args$source == "national") {
     donnees <- lire_tables(args$national, "reference_bdforet_nationale.R")
+    if (oui(args$v3)) {
+      if (avec_v3) {
+        v3 <- lire_tables(args$v3_dossier, "reference_bdforet_v3.R", "embeddings_v3_")
+        for (n in setdiff(names(v3), names(donnees))) donnees[[n]] <- NA
+        donnees$class <- as.character(donnees$class)
+        v3$class <- as.character(v3$class)
+        donnees <- rbind(donnees, v3[, names(donnees)])
+        message(nrow(v3), " points purs de la BD Foret v3 ajoutes (", length(unique(v3$carre)), " carres ou groupes de zones)")
+        reglages$v3_points <- nrow(v3)
+      } else {
+        message("v3=oui mais ", args$v3_dossier, " n'a pas les tables embeddings_v3_<annee>.rds : ",
+                "jeu national seul (voir reference_bdforet_v3.R)")
+      }
+    }
     # Points proches de la zone ecartes : le controle sur la zone reste independant.
     z <- sf::st_buffer(sf::st_union(sf::st_transform(zone, 2154)), as.numeric(args$exclusion_m))
     p <- sf::st_as_sf(donnees[, c("x", "y")], coords = c("x", "y"), crs = 2154)
@@ -190,13 +220,28 @@ if (etape == "carte") {
   if (oui(args$frequence)) {
     voisin <- garde(paste0("bdforet_", args$frequence_km, "km"),
                     bdforet_fetch(zone, buffer = 1000 * as.numeric(args$frequence_km)))
-    prior <- aef_species_prior(voisin, modele$classes, merge = fus, alpha = as.numeric(args$alpha))
+    # Essences que la V2 ne distingue pas (apprises sur la v3 seule) : poids neutre.
+    seules_v3 <- if ("code_v3" %in% names(donnees)) {
+      setdiff(unique(as.character(donnees$class[!is.na(donnees$code_v3)])),
+              unique(as.character(donnees$class[is.na(donnees$code_v3)])))
+    }
+    prior <- aef_species_prior(voisin, modele$classes, merge = fus, alpha = as.numeric(args$alpha),
+                               neutral = seules_v3)
     print(round(attr(prior, "area_ha")))
+  }
+  code_prior <- NULL
+  if (oui(args$code_v2) && "code_v2" %in% names(donnees) && any(!is.na(donnees$code_v2))) {
+    if (is.null(masque)) {
+      message("code_v2=oui demande masque=oui (BD Foret V2 de la zone) : pas de ponderation par le code V2")
+    } else {
+      code_prior <- aef_code_prior(donnees, modele$classes, alpha = as.numeric(args$alpha_code))
+      print(code_prior)
+    }
   }
   imp <- garde("dimensions", aef_dimension_importance(modele, donnees[sample.int(nrow(donnees), min(nrow(donnees), 5000)), ],
                                                      repeats = if (length(annees_modele)) 1 else 3))
   carte <- aef_predict_species(modele_carte, zone, annee, forest = masque, exclude_codes = codes,
-                               workers = as.integer(args$processus), prior = prior)
+                               workers = as.integer(args$processus), prior = prior, code_prior = code_prior)
   prod <- file.path(dossier, "livrables")
   aef_species_products(carte, zone, prod, window = as.integer(args$fenetre),
                        min_area = as.numeric(args$surface_min_ha))
@@ -225,7 +270,7 @@ if (etape == "carte") {
 }
 
 livrables <- function() {
-  suffixe <- paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux))
+  suffixe <- suffixe_reglages()
   prod <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee, suffixe), "livrables")
   if (!file.exists(file.path(prod, "produits.json"))) stop(prod, " : lancez d'abord l'etape carte.")
   prod

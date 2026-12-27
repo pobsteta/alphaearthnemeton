@@ -34,7 +34,7 @@
 #' @param settings Named list shown in the settings table and used in the
 #'   text: `radius_km`, `exclusion_m`, `block_km`, `exclude_codes`,
 #'   `merges` (character), `label_year`, `squares` (national source),
-#'   `aoa_share` and `aoa_threshold` (area of applicability).
+#'   `v3_points`, `aoa_share` and `aoa_threshold` (area of applicability).
 #' @return `file`, invisibly.
 #' @export
 aef_species_report <- function(products, file, zone_name = basename(products),
@@ -145,6 +145,10 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     reg <- rbind(reg, data.frame(r = c("Rayon des \u00e9tiquettes", "Blocs de validation"),
                                  v = c(paste(.fr(settings$radius_km %||% NA, 0), "km"), paste(.fr(settings$block_km %||% 5, 0), "km"))))
   }
+  if (!is.null(settings$v3_points)) {
+    reg <- rbind(reg, data.frame(r = "Points de la BD For\u00eat v3 (IGN)",
+                                 v = sprintf("%s points de peuplements purs ajout\u00e9s au jeu national", .fr(settings$v3_points, 0))))
+  }
   if (!is.null(settings$aoa_share)) {
     reg <- rbind(reg, data.frame(r = "Zone d'applicabilit\u00e9 du mod\u00e8le (m\u00e9thode CAST)",
                                  v = paste0(.fr(100 * settings$aoa_share, 1), " % des pixels class\u00e9s ressemblent aux points d'apprentissage (indice de dissimilarit\u00e9 sous ",
@@ -156,6 +160,11 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (!is.null(.tags(carte)$PRIOR)) {
     reg <- rbind(reg, data.frame(r = "Pond\u00e9ration par la fr\u00e9quence locale des essences",
                                  v = "oui : probabilit\u00e9s multipli\u00e9es par la part de surface de chaque essence dans la BD For\u00eat V2 autour de la zone, adoucie (puissance inf\u00e9rieure \u00e0 1), puis renormalis\u00e9es"))
+  }
+  if (!is.null(.tags(carte)$PRIOR_CODE_V2)) {
+    reg <- rbind(reg, data.frame(r = "Pond\u00e9ration par le code BD For\u00eat V2 du pixel",
+                                 v = paste0("oui : probabilit\u00e9s multipli\u00e9es par ce que le code V2 du pixel dit de chaque essence, appris sur les points de la BD For\u00eat v3 (",
+                                            .tags(carte)$PRIOR_CODE_V2, ")")))
   }
   if (!is.null(lidar) || !is.null(.tags(carte)$LIDAR)) {
     reg <- rbind(reg, data.frame(r = "Pixels class\u00e9s avec le LiDAR HD", v = .tags(carte)$LIDAR %||% "aucun"))

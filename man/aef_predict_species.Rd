@@ -15,7 +15,8 @@ aef_predict_species(
   index = NULL,
   lidar_dir = file.path(aef_cache_dir(), "lidarhd"),
   workers = 1,
-  prior = NULL
+  prior = NULL,
+  code_prior = NULL
 )
 }
 \arguments{
@@ -44,6 +45,10 @@ when \code{model} comes from \code{\link[=aef_lidar_model]{aef_lidar_model()}}.}
 
 \item{prior}{Optional weights of the classes from \code{\link[=aef_species_prior]{aef_species_prior()}}:
 the probabilities are multiplied by them and renormalised (\code{PRIOR} tag).}
+
+\item{code_prior}{Optional \code{\link[=aef_code_prior]{aef_code_prior()}}: the probabilities of each
+pixel are also multiplied by the weights of its BD Foret V2 code, read
+in \code{forest} (required), and renormalised (\code{PRIOR_CODE_V2} tag).}
 }
 \value{
 A SpatRaster with two layers: \code{class} (categorical, code 0 for the
