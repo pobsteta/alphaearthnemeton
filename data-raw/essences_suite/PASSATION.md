@@ -59,6 +59,15 @@ réglages réseau. `storage.googleapis.com/gcp-public-data-sentinel-2` répondai
 À produire : plan d'échantillonnage stratifié par essence prédite et par
 confiance, et fichier de placettes prêt pour le terrain.
 
+## Données déjà extraites
+
+- Partie v3 : branche `donnees/essences-suite` (52 Mo, à ne pas fusionner) :
+  `git clone --depth 1 -b donnees/essences-suite https://github.com/pobsteta/alphaearthnemeton donnees_v3`
+- Partie nationale : `essences_suite_national.zip` (26 Mo), fourni à part.
+- `python3 donnees_v3/reconstituer.py <zip national décompressé> <sortie>`
+  recrée `c_<annee>.npy`, `v3pts.csv` et `v3b.gpkg` : les étapes 1 à 3
+  ci-dessous sont alors inutiles.
+
 ## Scripts (Python, brouillons de travail)
 
 Ils lisent et écrivent dans le dossier courant ; dépendances : numpy, pandas,
