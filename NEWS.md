@@ -1,5 +1,10 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Contrôle de terrain : `aef_field_plan()` (placettes tirées par essence
+  prédite et classe de confiance, espacées, au cœur de zones homogènes, avec
+  leur poids ; GeoPackage, CSV et protocole prêts pour le terrain),
+  `aef_field_accuracy()` (précision globale et par essence à partir du fichier
+  rempli, estimateur stratifié) et étape `terrain` du lanceur.
 - Plusieurs années d'AlphaEarth et réseaux de neurones, en option
   (`annees_modele=2020,...,2024` et `reseaux=3` du lanceur) :
   `aef_bind_years()` (embeddings de plusieurs années côte à côte), argument
