@@ -6,6 +6,7 @@
 #   Rscript essences_alphaearth.R carte zone=ma_foret.gpkg annee=2024 \
 #     fusions="Pins=Pin sylvestre+Pin laricio ou pin noir" exclues="Autre feuillu"
 #   Rscript essences_alphaearth.R fiches zone=.../data/parcels.gpkg annee=2024
+#   Rscript essences_alphaearth.R terrain zone=ma_foret.gpkg annee=2024 placettes=60
 #   Rscript essences_alphaearth.R zone centre=4.957,47.268 rayon_km=3 nom=couchey
 #   Rscript essences_alphaearth.R perturbations zone=couchey.gpkg annees=2024,2025
 #
@@ -31,6 +32,11 @@
 #                  surface de chaque essence dans la BD Foret a frequence_km
 #                  autour de la zone (defaut 10), a la puissance alpha (0.25)
 #   fiches         une page par UGF avec orthophotos et dates de vol IGN
+#   terrain        plan de controle de terrain de la carte (apres l'etape carte) :
+#                  placettes= placettes (defaut 60) tirees par essence predite et
+#                  classe de confiance (bornes confiance=50,80), au moins
+#                  min_strate= (2) par strate, espacement_m= (100) entre elles,
+#                  dans les UGF si ugf= est donne ; livrables/terrain/
 #   zone           ecrit un carre autour d'un point (<nom>.gpkg)
 #   perturbations  coupes rases et feux d'une annee a l'autre, rapport PDF
 # Les resultats vont dans travail= (defaut : ./essences_aef).
@@ -49,8 +55,9 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
-             max_fiches = "30")
-etapes <- c("carte", "fiches", "zone", "perturbations")
+             max_fiches = "30", placettes = "60", confiance = "50,80", min_strate = "2",
+             espacement_m = "100", graine = "1")
+etapes <- c("carte", "fiches", "terrain", "zone", "perturbations")
 if (is.na(etape) || !etape %in% etapes) {
   stop("Premiere valeur attendue : une etape parmi ", paste(etapes, collapse = ", "), ".")
 }
@@ -201,10 +208,25 @@ if (etape == "carte") {
                                      merges = vapply(names(fus), function(n) paste(paste(fus[[n]], collapse = " + "), "->", n), ""))))
 }
 
-if (etape == "fiches") {
+livrables <- function() {
   suffixe <- paste0(if (length(annees_modele)) paste0("_", length(annees_modele), "ans"), if (reseaux > 0) paste0("_r", reseaux))
   prod <- file.path(args$travail, paste0("carte_", nom_zone, "_", annee, suffixe), "livrables")
   if (!file.exists(file.path(prod, "produits.json"))) stop(prod, " : lancez d'abord l'etape carte.")
+  prod
+}
+
+if (etape == "terrain") {
+  prod <- livrables()
+  ugf <- if (nzchar(args$ugf)) sf::st_read(args$ugf, quiet = TRUE) else NULL
+  pl <- aef_field_plan(file.path(prod, sprintf("essences_%s_l93.tif", annee)),
+                       n = as.integer(args$placettes), confidence_breaks = as.numeric(liste(args$confiance)),
+                       min_per_stratum = as.integer(args$min_strate), spacing = as.numeric(args$espacement_m),
+                       parcels = ugf, dir = file.path(prod, "terrain"), seed = as.integer(args$graine))
+  message(nrow(pl), " placettes : ", file.path(prod, "terrain", "placettes.gpkg"))
+}
+
+if (etape == "fiches") {
+  prod <- livrables()
   aef_ugf_sheets(prod, file.path(prod, sprintf("fiches_ugf_%s_%s.pdf", nom_zone, annee)),
                  units = if (nzchar(args$ugf)) args$ugf else args$zone,
                  column = if (nzchar(args$colonne_ugf)) args$colonne_ugf else NULL,

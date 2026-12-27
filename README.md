@@ -203,6 +203,31 @@ téléchargement des dalles et environ 15 minutes de plus pour 500 ha.
 Fonctions : `lidar_tiles()`, `lidar_download()`, `lidar_metrics()`,
 `aef_lidar_model()`, `aef_lidar_benchmark()`.
 
+## Contrôle de terrain
+
+L'étape `terrain` du lanceur (ou `aef_field_plan()`) tire les placettes d'un
+contrôle de terrain de la carte, une fois l'étape `carte` faite : un
+échantillon stratifié par essence prédite et par classe de confiance (moins de
+50 %, 50 à 80 %, plus de 80 %), avec au moins deux placettes par strate et le
+reste réparti selon la surface. Les placettes sont espacées d'au moins 100 m, et
+seuls les pixels entourés de huit pixels de la même essence prédite sont tirés :
+une erreur GPS d'un pixel ne change pas la réponse attendue.
+
+```sh
+Rscript "$S" terrain zone=ma_foret.gpkg annee=2024 placettes=60
+Rscript "$S" terrain zone=ma_foret.gpkg annee=2024 placettes=80 ugf=ugf.gpkg
+```
+
+Dans `livrables/terrain/` : `placettes.gpkg` et `placettes.csv` (identifiant,
+essence prédite, confiance, coordonnées Lambert-93 et WGS84, poids, et colonnes
+vides à remplir sur place : essence observée, seconde essence, couvert, date,
+observateur, remarque), `strates.csv` et `LISEZMOI.txt` (protocole). Le poids
+de chaque placette est la surface qu'elle représente : une fois le fichier
+rempli, `aef_field_accuracy()` en tire une précision globale avec son erreur
+type, et la précision par essence (part juste des pixels cartés dans
+l'essence, part de l'essence retrouvée par la carte), sans le biais du tirage
+stratifié.
+
 ## Accès
 
 Google déclare le bucket en « requester pays » ; les requêtes anonymes étaient
