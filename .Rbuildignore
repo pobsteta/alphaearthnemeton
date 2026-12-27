@@ -3,3 +3,4 @@
 ^CLAUDE\.md$
 ^data$
 ^\.claude$
+^data-raw$
