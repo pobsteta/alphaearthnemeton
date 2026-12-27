@@ -154,7 +154,6 @@ if (etape == "carte") {
         v3$class <- as.character(v3$class)
         donnees <- rbind(donnees, v3[, names(donnees)])
         message(nrow(v3), " points purs de la BD Foret v3 ajoutes (", length(unique(v3$carre)), " carres ou groupes de zones)")
-        reglages$v3_points <- nrow(v3)
       } else {
         message("v3=oui mais ", args$v3_dossier, " n'a pas les tables embeddings_v3_<annee>.rds : ",
                 "jeu national seul (voir reference_bdforet_v3.R)")
@@ -169,7 +168,12 @@ if (etape == "carte") {
     donnees <- donnees[!donnees$code_tfv %in% codes, ]
     if (!oui(args$fourre_tout)) donnees <- donnees[!grepl("^Autre", as.character(donnees$class)), ]
     donnees$class <- droplevels(as.factor(donnees$class))
-    reglages$squares <- length(unique(donnees$carre))
+    v3_ici <- if ("code_v3" %in% names(donnees)) !is.na(donnees$code_v3) else rep(FALSE, nrow(donnees))
+    reglages$squares <- length(unique(donnees$carre[!v3_ici]))
+    if (any(v3_ici)) {
+      reglages$v3_points <- sum(v3_ici)
+      reglages$v3_squares <- length(unique(donnees$carre[v3_ici]))
+    }
     etiq <- NULL
   } else if (args$source == "bdforet") {
     region <- garde("bdforet_region", bdforet_fetch(zone, buffer = 1000 * as.numeric(args$rayon_km)))

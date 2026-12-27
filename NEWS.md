@@ -1,5 +1,8 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Rapport des essences : il cite la BD Forêt v3 parmi les étiquettes, avertit
+  que l'accord avec la V2 n'est pas indépendant quand elle sert d'a priori, et
+  la légende de la carte n'est plus coupée.
 - Zone d'applicabilité, d'après la méthode du paquet CAST (Meyer et Pebesma,
   2021) : `aef_applicability()` (indice de dissimilarité et seuil, chaque
   point comparé aux autres forêts) et `aef_applicability_map()` (indice,

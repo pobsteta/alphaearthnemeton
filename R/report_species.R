@@ -34,7 +34,7 @@
 #' @param settings Named list shown in the settings table and used in the
 #'   text: `radius_km`, `exclusion_m`, `block_km`, `exclude_codes`,
 #'   `merges` (character), `label_year`, `squares` (national source),
-#'   `v3_points`, `aoa_share` and `aoa_threshold` (area of applicability).
+#'   `v3_points` and `v3_squares` (BD Foret v3 points added), `aoa_share` and `aoa_threshold` (area of applicability).
 #' @return `file`, invisibly.
 #' @export
 aef_species_report <- function(products, file, zone_name = basename(products),
@@ -63,6 +63,11 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   s_brut <- vapply(names(classes), function(k) sum(cl == as.integer(k), na.rm = TRUE) * ha, 0)
   s_lisse <- vapply(names(classes), function(k) sum(cl_l == as.integer(k), na.rm = TRUE) * ha, 0)
   manque <- character()
+  # Points v3 dans l'apprentissage ; a priori tires de la BD Foret V2 : le
+  # controle contre la V2 n'est alors plus independant.
+  v3 <- !is.null(settings$v3_points)
+  a_priori <- c(if (!is.null(.tags(carte)$PRIOR)) "la fr\u00e9quence locale des essences",
+                if (!is.null(.tags(carte)$PRIOR_CODE_V2)) "le code de chaque pixel")
   merges <- settings$merges %||% character()
 
   # Matrices de confusion du modele de la carte : ensemble avec reseaux, sinon
@@ -96,11 +101,12 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (!is.null(purs) && sum(purs$surface[purs$connu]) > 0) {
     c0 <- purs[purs$connu, ]
     cles <- c(cles, list(c(.pct(sum(c0$juste) / sum(c0$surface)),
-                           "accord avec les peuplements purs de la BD For\u00eat, sur la zone")))
+                           if (length(a_priori)) "accord avec les peuplements purs de la BD For\u00eat V2, qui sert aussi d'a priori"
+                           else "accord avec les peuplements purs de la BD For\u00eat, sur la zone")))
   }
 
   H <- c(sprintf('#titre[Carte des essences foresti\u00e8res \u00e0 10 m][Zone \u00ab %s \u00bb \u00b7 embeddings AlphaEarth %s \u00b7 \u00e9tiquettes %s \u00b7 rapport du %s]\n',
-                 .ty(zone_name), annee, if (nat) "BD For\u00eat V2 nationale" else if (bdf) "BD For\u00eat V2 r\u00e9gionale" else "PureForest",
+                 .ty(zone_name), annee, if (nat && v3) "BD For\u00eat V2 nationale et v3" else if (nat) "BD For\u00eat V2 nationale" else if (bdf) "BD For\u00eat V2 r\u00e9gionale" else "PureForest",
                  .date_fr(Sys.Date())),
          .ty_cles(cles))
 
@@ -109,7 +115,9 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   if (nat) {
     H <- c(H, .ty_puces(c(
       sprintf("*\u00c9tiquettes.* Points tir\u00e9s dans les polygones mono-essence de la BD For\u00eat V2, dans %s carr\u00e9s de 10 km r\u00e9partis dans les 11 grandes r\u00e9gions \u00e9cologiques (GRECO), \u00e0 plus de 20 m du bord des polygones.", .fr(settings$squares %||% NA, 0)),
-      "*Filtre OSO.* Les points dont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.",
+      if (v3) sprintf("*\u00c9tiquettes v3.* S'y ajoutent %s points des peuplements purs de la BD For\u00eat v3 (IGN, donn\u00e9es de test produites avec de l'IA)%s, avec des essences que la V2 ne distingue pas.",
+                      .fr(settings$v3_points, 0), if (!is.null(settings$v3_squares)) sprintf(", dans %s carr\u00e9s", .fr(settings$v3_squares, 0)) else ""),
+      sprintf("*Filtre OSO.* Les points %sdont le type OSO (feuillus ou conif\u00e8res) contredit la BD For\u00eat sont retir\u00e9s.", if (v3) "de la V2 " else ""),
       sprintf("*Zone tenue \u00e0 l'\u00e9cart.* Les points \u00e0 moins de %s m de la zone ne servent pas \u00e0 l'apprentissage.", .fr(settings$exclusion_m %||% 500, 0)),
       sprintf("*Variables.* Pour chaque point, %s du pixel de 10 m.", variables),
       sprintf("*Mod\u00e8le.* %s, valid\u00e9e par validation crois\u00e9e sur des carr\u00e9s entiers de 10 km.", methode),
@@ -132,7 +140,7 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       "*Carte.* Le mod\u00e8le classe chaque pixel de la zone situ\u00e9 dans le masque for\u00eat de la BD For\u00eat V2.")))
   }
   reg <- data.frame(r = c("Source des \u00e9tiquettes", "Ann\u00e9e des embeddings de la carte"),
-                    v = c(if (nat) "BD For\u00eat V2 nationale, filtr\u00e9e par OSO" else if (bdf) "BD For\u00eat V2 r\u00e9gionale, filtr\u00e9e par OSO" else "PureForest (IGN)", as.character(annee)))
+                    v = c(if (nat) paste0("BD For\u00eat V2 nationale, filtr\u00e9e par OSO", if (v3) ", et BD For\u00eat v3") else if (bdf) "BD For\u00eat V2 r\u00e9gionale, filtr\u00e9e par OSO" else "PureForest (IGN)", as.character(annee)))
   if (!is.null(model)) {
     reg <- rbind(reg, data.frame(r = "Mod\u00e8le", v = sprintf("for\u00eat al\u00e9atoire, %d arbres%s, %s lignes, %d classes",
                                                                  model$model$num.trees,
@@ -140,7 +148,8 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   }
   if (nat) {
     reg <- rbind(reg, data.frame(r = c("Carr\u00e9s d'apprentissage", "Blocs de validation"),
-                                 v = c(sprintf("%s carr\u00e9s de 10 km", .fr(settings$squares %||% NA, 0)), "carr\u00e9s de 10 km")))
+                                 v = c(sprintf("%s carr\u00e9s de 10 km%s", .fr(settings$squares %||% NA, 0),
+                                               if (!is.null(settings$v3_squares)) sprintf(" (V2) et %s (v3)", .fr(settings$v3_squares, 0)) else ""), "carr\u00e9s de 10 km")))
   } else if (bdf) {
     reg <- rbind(reg, data.frame(r = c("Rayon des \u00e9tiquettes", "Blocs de validation"),
                                  v = c(paste(.fr(settings$radius_km %||% NA, 0), "km"), paste(.fr(settings$block_km %||% 5, 0), "km"))))
@@ -352,6 +361,11 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       H <- c(H, .ty_note("Postes purs pr\u00e9sents sur la zone mais absents du mod\u00e8le : ",
                          .ty(paste(sprintf("%s (%s ha)", inc$essence, .fr(inc$surface, 1)), collapse = ", ")), "."))
     }
+    if (length(a_priori)) {
+      H <- c(H, .ty_p("*Contr\u00f4le non ind\u00e9pendant.* La BD For\u00eat V2 sert aussi \u00e0 faire la carte : ",
+                      paste(a_priori, collapse = " et "), if (length(a_priori) > 1) " p\u00e8sent" else " p\u00e8se",
+                      " sur les probabilit\u00e9s. L'accord ci-dessus est donc flatteur et ne mesure pas l'exactitude de la carte."))
+    }
     if (bdf) H <- c(H, .ty_note("La zone n'a pas servi \u00e0 l'apprentissage. Ce contr\u00f4le reste fait contre la BD For\u00eat, r\u00e9f\u00e9rence ancienne (2007 \u00e0 2018) o\u00f9 \u00ab pur \u00bb tol\u00e8re un quart d'autres essences."))
   }
   if (!is.null(check$bdforet)) {
@@ -386,7 +400,8 @@ aef_species_report <- function(products, file, zone_name = basename(products),
     "*Embeddings annuels.* Chaque vecteur r\u00e9sume une ann\u00e9e enti\u00e8re ; la carte ne date aucun \u00e9v\u00e9nement.")
   if (!is.null(lidar)) lim <- c(lim, "*LiDAR HD.* Les vols datent de 2021 \u00e0 2026 et pas de l'ann\u00e9e des embeddings : une coupe ou une plantation faite entre-temps brouille la pr\u00e9diction. Les vols ont lieu avec ou sans feuilles selon les r\u00e9gions ; le mod\u00e8le l'a appris, mais un vol d'hiver distingue moins bien certains feuillus.")
   if (nat) lim <- c("*Transposition.* Le mod\u00e8le national reconna\u00eet mieux une essence dans une r\u00e9gion o\u00f9 il en a vu : sur une grande r\u00e9gion absente de l'apprentissage, la pr\u00e9cision \u00e9quilibr\u00e9e baisse d'environ 20 points.", lim)
-  lim <- c(if (bdf) "*R\u00e9f\u00e9rence unique.* \u00c9tiquettes, validation et contr\u00f4le viennent tous de la BD For\u00eat V2 (photo-interpr\u00e9tation de 2007 \u00e0 2018). Des placettes de terrain restent n\u00e9cessaires pour juger la carte."
+  lim <- c(if (bdf && v3) "*R\u00e9f\u00e9rences li\u00e9es.* \u00c9tiquettes, validation et contr\u00f4le viennent tous de la BD For\u00eat, V2 (photo-interpr\u00e9tation de 2007 \u00e0 2018) ou v3 (produite avec de l'IA). Des placettes de terrain restent n\u00e9cessaires pour juger la carte."
+           else if (bdf) "*R\u00e9f\u00e9rence unique.* \u00c9tiquettes, validation et contr\u00f4le viennent tous de la BD For\u00eat V2 (photo-interpr\u00e9tation de 2007 \u00e0 2018). Des placettes de terrain restent n\u00e9cessaires pour juger la carte."
            else "*Effet de r\u00e9gion.* PureForest couvre surtout le sud de la France. Les embeddings d\u00e9crivent aussi le climat et la station : un bon score de validation ne garantit pas une bonne carte ailleurs.", lim)
   H <- c(H, .ty_h1("8. Limites"), .ty_puces(lim))
   if (length(manque)) H <- c(H, .ty_note("\u00c9l\u00e9ments absents de ce rapport : ", .ty(paste(manque, collapse = " ; ")), "."))
@@ -569,11 +584,6 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   replier <- if (length(pres) > 8) pres[order(-surfaces[pres])][-(1:8)] else character()
   rap <- terra::nrow(r) / terra::ncol(r)
   .figure(tmp, nom, 6.3, min(6.6, max(2.6, 6.3 * 0.72 * rap)), {
-    graphics::par(mar = c(1.5, 0.3, 0.3, 11))
-    e <- .trace_carte(r, .rgb_carte(r, classes, replier))
-    plot(sf::st_geometry(sf::st_transform(zone, terra::crs(r))), border = .ENCRE, lwd = 0.5, add = TRUE)
-    graphics::box(col = .AXE)
-    .echelle(e)
     g <- setdiff(pres, replier)
     lab <- sprintf("%s  (%s ha)", classes[g], .fr(surfaces[g], 1))
     col <- .couleur(g)
@@ -581,6 +591,14 @@ aef_species_report <- function(products, file, zone_name = basename(products),
       lab <- c(lab, sprintf("Autres essences  (%s ha)", .fr(sum(surfaces[replier]), 1)))
       col <- c(col, "#9e9e9e")
     }
+    # Marge a la mesure de la legende : les noms longs etaient coupes.
+    large <- max(graphics::strwidth(c(lab, titre), units = "inches", cex = 0.85)) + 0.45
+    graphics::par(mar = c(1.5, 0.3, 0.3, 0.3))
+    graphics::par(mai = replace(graphics::par("mai"), 4, large))
+    e <- .trace_carte(r, .rgb_carte(r, classes, replier))
+    plot(sf::st_geometry(sf::st_transform(zone, terra::crs(r))), border = .ENCRE, lwd = 0.5, add = TRUE)
+    graphics::box(col = .AXE)
+    .echelle(e)
     graphics::legend("left", inset = c(1.01, 0), xpd = NA, bty = "n", fill = col, border = NA,
                      legend = lab, title = titre, title.col = .GRIS, text.col = .ENCRE, cex = 0.85)
   })
