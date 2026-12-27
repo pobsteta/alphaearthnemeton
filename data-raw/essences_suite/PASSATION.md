@@ -1,11 +1,12 @@
 # Essences : reprise du travail (27/12/2026)
 
-Demande en cours : faire dans l'ordre les points 1 à 5 ci-dessous.
+Les points 1 à 5 ci-dessous ont été traités le 27/12/2026 : résultats dans `RESULTATS.md`.
+Ce qui suit est l'état d'avant, gardé pour mémoire.
 La pull request n° 7 (`feat/multi-annees-reseaux`) contient les options
 `annees_modele=` et `reseaux=` ; elle attend une relecture. Cette branche en
 part et n'ajoute que ce dossier (et `data-raw` dans `.Rbuildignore`).
 
-## 1. Essences manquantes et mélanges : premier essai fait, rien d'intégré
+## 1. Essences manquantes et mélanges : premier essai fait, rien d'intégré (suite : `RESULTATS.md`)
 
 Étiquettes du jeu de test BD Forêt v3 (juin 2026), 159 911 points, 67 zones
 en 62 groupes distants de 10 km. Validation à 5 plis par groupe. Modèle : 2
@@ -34,7 +35,7 @@ précision ; refaire avec forêt aléatoire + réseaux + fréquence locale ;
 intervalles par bootstrap sur les groupes. La fréquence locale vient de la v2,
 qui ne distingue ni le bouleau ni le frêne : il leur faut un autre a priori.
 
-## 2. Proportions par essence : pas commencé
+## 2. Proportions par essence : pas commencé (fait depuis : `RESULTATS.md`)
 
 Les coordonnées publiques des placettes de l'inventaire forestier sont
 données au kilomètre près : elles ne permettent pas d'apprendre sur des pixels
@@ -43,18 +44,18 @@ les proportions), placettes à coordonnées exactes (les vôtres, ou accès enca
 auprès de l'IGN) ; l'inventaire public reste utile pour contrôler des totaux
 régionaux.
 
-## 3. Nettoyage des étiquettes v2 : pas commencé
+## 3. Nettoyage des étiquettes v2 : pas commencé (fait depuis : `RESULTATS.md`)
 
 Idée : retirer les points perturbés (`aef_disturbances()`, ou saut entre les
 embeddings 2020 à 2024 d'un même point), puis comparer avec et sans, mêmes plis.
 
-## 4. Sentinel-2 : pas commencé
+## 4. Sentinel-2 : pas commencé (fait depuis : `RESULTATS.md`)
 
 Depuis l'espace de travail cloud utilisé, les catalogues Sentinel-2 habituels
 (Copernicus, Earth Search, Planetary Computer, GEODES) étaient bloqués par les
 réglages réseau. `storage.googleapis.com/gcp-public-data-sentinel-2` répondait.
 
-## 5. Contrôle de terrain : pas commencé
+## 5. Contrôle de terrain : pas commencé (fait depuis : `RESULTATS.md`)
 
 À produire : plan d'échantillonnage stratifié par essence prédite et par
 confiance, et fichier de placettes prêt pour le terrain.
