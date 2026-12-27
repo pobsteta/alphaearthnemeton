@@ -17,7 +17,9 @@ aef_extract(
 \item{units}{sf polygons or points, any CRS. A point takes the value of
 the pixel it falls in.}
 
-\item{year}{One year.}
+\item{year}{One year, or several: the dimensions are then named
+\code{A00_2020}... for each year, as in \code{\link[=aef_bind_years]{aef_bind_years()}}, and \code{n_pixels} is
+the smallest count over the years.}
 
 \item{inner_buffer}{Metres removed from the edge of each polygon before
 selecting pixels, to limit the influence of the neighbourhood. A polygon

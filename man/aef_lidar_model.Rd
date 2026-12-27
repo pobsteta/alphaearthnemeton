@@ -28,5 +28,7 @@ The point cloud only describes part of the training points. A second
 random forest therefore learns from the out-of-bag probabilities of the
 AlphaEarth model (trained on all the points) and the \link{LIDAR_VARIABLES} of
 the points that have them. Pixels without LiDAR keep the AlphaEarth
-prediction.
+prediction. The second forest learns from the random forest alone: the
+neural networks of \code{model}, if any, have no out-of-bag prediction and only
+serve for the pixels without LiDAR.
 }

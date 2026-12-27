@@ -284,7 +284,9 @@ lidar_metrics <- function(points, tiles = NULL, cache_dir = file.path(aef_cache_
 #' random forest therefore learns from the out-of-bag probabilities of the
 #' AlphaEarth model (trained on all the points) and the [LIDAR_VARIABLES] of
 #' the points that have them. Pixels without LiDAR keep the AlphaEarth
-#' prediction.
+#' prediction. The second forest learns from the random forest alone: the
+#' neural networks of `model`, if any, have no out-of-bag prediction and only
+#' serve for the pixels without LiDAR.
 #'
 #' @param model An [aef_species_model()] trained on `data` with every row
 #'   (`max_per_forest = Inf`), so that each row has an out-of-bag probability.
@@ -347,7 +349,7 @@ print.aef_lidar_model <- function(x, ...) {
 
 # Probabilites du modele empile pour des lignes avec embeddings et LiDAR.
 .probas_lidar <- function(model, x) {
-  p1 <- .colonnes_probas(.probas(model$base, x), model$classes)
+  p1 <- .colonnes_probas(.probas(model$base, x, networks = FALSE), model$classes)
   p <- stats::predict(model$model, cbind(p1, x[, model$lidar_features, drop = FALSE]))$predictions
   p <- matrix(p, nrow = nrow(x), dimnames = list(NULL, colnames(p)))
   out <- matrix(0, nrow(x), length(model$classes), dimnames = list(NULL, model$classes))
@@ -378,7 +380,7 @@ aef_lidar_benchmark <- function(data, lidar, folds = 5, max_per_forest = 200,
                                 trees = 500, bootstrap = 500, seed = 1) {
   if (!requireNamespace("ranger", quietly = TRUE)) cli::cli_abort("Package {.pkg ranger} is required.")
   if (inherits(data, "sf")) data <- sf::st_drop_geometry(data)
-  A <- grep("^A[0-9]{2}$", names(data), value = TRUE)
+  A <- .dimensions(names(data))
   data <- data[stats::complete.cases(data[, c("class", "forest", A)]), , drop = FALSE]
   data$class <- droplevels(as.factor(data$class))
   K <- levels(data$class)

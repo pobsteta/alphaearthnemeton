@@ -11,14 +11,16 @@ aef_rf_benchmark(
   max_per_forest = 200,
   trees = 500,
   bootstrap = 500,
-  seed = 1
+  seed = 1,
+  networks = 0
 )
 }
 \arguments{
 \item{data}{Data frame with \code{class} (factor), \code{conifer} (logical),
 \code{forest}, the predictors and, for the official protocol, \code{split}.}
 
-\item{features}{Names of the predictors. Default: the \code{A00}... columns.}
+\item{features}{Names of the predictors. Default: the \code{A00}... columns, or
+the \code{A00_2020}... columns of \code{\link[=aef_bind_years]{aef_bind_years()}} when there are any.}
 
 \item{folds}{Number of folds of the cross-validation by forest; 0 skips it.}
 
@@ -30,6 +32,10 @@ the test patches are always evaluated.}
 \item{bootstrap}{Number of bootstrap draws for the confidence interval.}
 
 \item{seed}{Random seed.}
+
+\item{networks}{Number of neural networks. Above 0, a third model,
+\code{ensemble}, averages them with the direct random forest, as
+\code{\link[=aef_species_model]{aef_species_model()}} does.}
 }
 \value{
 A list: \code{summary} (one row per protocol and model: overall accuracy

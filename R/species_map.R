@@ -75,23 +75,29 @@ aef_merge_classes <- function(data, merge = NULL, exclude = NULL) {
 #'
 #' @param data Data frame with `class` (factor), `conifer` (logical) and the
 #'   predictors; optionally `forest`.
-#' @param features Predictor names. Default: the `A00`... columns.
+#' @param features Predictor names. Default: the `A00`... columns, or the
+#'   `A00_2020`... columns of [aef_bind_years()] when there are any.
 #' @param trees Number of trees.
 #' @param max_per_forest Maximum number of rows per forest.
 #' @param seed Random seed.
-#' @return An `aef_species_model`: `model` (ranger), `features`, `classes`
+#' @param networks Number of small neural networks (one hidden layer of 128
+#'   units, written in R) trained beside the random forest. Above 0, the
+#'   probabilities are the mean of the forest and of the networks, half and
+#'   half. Three are enough; the default, 0, keeps the random forest alone.
+#' @return An `aef_species_model`: `model` (ranger), `networks`, `years` (of a
+#'   model on several years), `features`, `classes`
 #'   (the class names; the map code of a class is its position minus one),
 #'   `conifer` (logical, named by class), `n` (rows per class) and `ids`
 #'   (the `patch_id` of the training rows, in the order of the out-of-bag
 #'   predictions of `model`, when `data` has that column).
 #' @export
 aef_species_model <- function(data, features = NULL, trees = 500,
-                              max_per_forest = Inf, seed = 1) {
+                              max_per_forest = Inf, seed = 1, networks = 0) {
   if (!requireNamespace("ranger", quietly = TRUE)) {
     cli::cli_abort("Package {.pkg ranger} is required.")
   }
   if (inherits(data, "sf")) data <- sf::st_drop_geometry(data)
-  if (is.null(features)) features <- grep("^A[0-9]{2}$", names(data), value = TRUE)
+  if (is.null(features)) features <- .dimensions(names(data))
   manque <- setdiff(c("class", "conifer", features), names(data))
   if (length(manque) || !length(features)) {
     cli::cli_abort("Missing predictors or columns: {.val {manque}}.")
@@ -118,7 +124,8 @@ aef_species_model <- function(data, features = NULL, trees = 500,
                       importance = "impurity",
                       case.weights = .poids(data$class, foret), seed = seed)
   structure(list(
-    model = m, features = features, classes = levels(data$class),
+    model = m, networks = .reseaux(data[, features, drop = FALSE], data$class, foret, networks, seed),
+    years = .annees_dimensions(features), features = features, classes = levels(data$class),
     conifer = vapply(split(data$conifer, data$class), function(z) z[1], logical(1)),
     n = as.vector(table(data$class)),
     ids = if ("patch_id" %in% names(data)) as.character(data$patch_id)
@@ -128,7 +135,10 @@ aef_species_model <- function(data, features = NULL, trees = 500,
 #' @export
 print.aef_species_model <- function(x, ...) {
   cat("<aef_species_model>", length(x$classes), "classes,",
-      x$model$num.trees, "trees,", length(x$features), "predictors\n")
+      x$model$num.trees, "trees,",
+      if (length(x$networks)) paste0(length(x$networks), " neural network(s), "),
+      length(x$features), "predictors",
+      if (length(x$years)) paste0("(", paste(x$years, collapse = ", "), ")"), "\n")
   print(data.frame(code = seq_along(x$classes) - 1L, class = x$classes,
                    group = ifelse(x$conifer[x$classes], "conifer", "broadleaf"),
                    n = x$n), row.names = FALSE)
@@ -136,7 +146,8 @@ print.aef_species_model <- function(x, ...) {
 }
 
 # Probabilites, une colonne par classe du modele, dans l'ordre des classes.
-.probas <- function(model, x) {
+# Avec des reseaux : moyenne a parts egales de la foret aleatoire et des reseaux.
+.probas <- function(model, x, networks = TRUE) {
   # Modele relu d'un .rds : la methode predict de ranger n'existe qu'une fois
   # son espace de noms charge.
   if (!requireNamespace("ranger", quietly = TRUE)) {
@@ -147,6 +158,9 @@ print.aef_species_model <- function(x, ...) {
   out <- matrix(0, nrow(x), length(model$classes),
                 dimnames = list(NULL, model$classes))
   out[, colnames(p)] <- p
+  if (networks && length(model$networks)) {
+    out <- (out + .probas_reseaux(model$networks, x[, model$features, drop = FALSE], model$classes)) / 2
+  }
   out
 }
 
@@ -262,7 +276,9 @@ aef_species_prior <- function(bdforet, classes, merge = NULL, alpha = 0.25, smoo
 #'
 #' @param model An [aef_species_model()].
 #' @param aoi sf polygons of the area to map, any CRS.
-#' @param year One year.
+#' @param year One year. With a model trained on several years (see
+#'   [aef_bind_years()]), the embeddings of all its years are read, and `year`,
+#'   one of them, is the year written on the map.
 #' @param forest Optional sf polygons of the forest, for instance BD Foret V2
 #'   from [bdforet_fetch()].
 #' @param exclude_codes Codes of the `code_tfv` column of `forest` that are
@@ -300,7 +316,18 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
     }
     prior <- prior[model$classes]
   }
-  emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
+  if (length(model$years)) {
+    if (!year %in% model$years) {
+      cli::cli_abort("{.arg year} must be one of the years of the model: {.val {model$years}}.")
+    }
+    emb <- aef_fetch(aoi, years = model$years, crs = crs, cache_dir = cache_dir, index = index)
+    emb <- terra::rast(lapply(model$years, function(a) {
+      r <- emb[[as.character(a)]]
+      stats::setNames(r, paste0(names(r), "_", a))
+    }))
+  } else {
+    emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
+  }
   manque <- setdiff(model$features, names(emb))
   if (length(manque)) cli::cli_abort("Bands missing from the embeddings: {.val {manque}}.")
   zone <- terra::vect(sf::st_transform(.aef_aoi_sf(aoi), terra::crs(emb)))
@@ -328,6 +355,8 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
   if (!is.null(lid)) out <- lid$carte
   out <- .etiqueter(out, model$classes, model$conifer[model$classes], year, masque)
   if (!is.null(lid)) terra::metags(out) <- c(LIDAR = lid$tag)
+  if (length(model$years)) terra::metags(out) <- c(ANNEES_MODELE = paste(model$years, collapse = ", "))
+  if (length(model$networks)) terra::metags(out) <- c(RESEAUX = as.character(length(model$networks)))
   if (!is.null(prior)) {
     terra::metags(out) <- c(PRIOR = paste(sprintf("%s %.3f", names(prior), prior), collapse = "; "))
   }
@@ -741,7 +770,7 @@ aef_check_species_map <- function(map, bdforet = NULL, oso = NULL, threshold = 5
   terra::coltab(r) <- data.frame(value = codes, col = .couleur(codes))
   terra::metags(r) <- unlist(tags[intersect(names(tags), c(
     "ATTRIBUTION", "CLASSES", "GROUPES", "MASQUE_FORET", "DATE_PREDICTION",
-    "ANNEE_EMBEDDINGS", "LISSAGE", "LIDAR", "PRIOR"))])
+    "ANNEE_EMBEDDINGS", "LISSAGE", "LIDAR", "PRIOR", "ANNEES_MODELE", "RESEAUX"))])
   terra::writeRaster(r, fichier, datatype = "INT1U", NAflag = .NODATA_CLASSE,
                      gdal = c("COMPRESS=DEFLATE", "TILED=YES"), overwrite = TRUE)
   writeLines(.qml_classes(classes), .qml(fichier), useBytes = TRUE)

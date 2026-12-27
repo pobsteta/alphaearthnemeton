@@ -8,7 +8,9 @@
 #'
 #' @param units sf polygons or points, any CRS. A point takes the value of
 #'   the pixel it falls in.
-#' @param year One year.
+#' @param year One year, or several: the dimensions are then named
+#'   `A00_2020`... for each year, as in [aef_bind_years()], and `n_pixels` is
+#'   the smallest count over the years.
 #' @param inner_buffer Metres removed from the edge of each polygon before
 #'   selecting pixels, to limit the influence of the neighbourhood. A polygon
 #'   too small to be shrunk is used as is.
@@ -23,8 +25,21 @@
 aef_extract <- function(units, year, inner_buffer = 10, block = 5000,
                         cache_dir = aef_cache_dir(), index = NULL) {
   if (!inherits(units, "sf")) cli::cli_abort("{.arg units} must be an sf object.")
-  if (length(year) != 1L) cli::cli_abort("{.arg year} must be a single year.")
+  if (!length(year) || anyDuplicated(year)) cli::cli_abort("{.arg year} must hold distinct years.")
   if (!nrow(units)) cli::cli_abort("{.arg units} is empty.")
+  if (length(year) > 1L) {
+    year <- sort(year)
+    l <- lapply(year, function(a) {
+      e <- aef_extract(units, a, inner_buffer, block, cache_dir, index)
+      e$n_pixels[is.na(e$n_pixels)] <- 0
+      e
+    })
+    dims <- lapply(seq_along(year), function(i) {
+      d <- l[[i]][names(l[[i]]) != "n_pixels"]
+      stats::setNames(d, paste0(names(d), "_", year[i]))
+    })
+    return(cbind(do.call(cbind, dims), n_pixels = do.call(pmin, lapply(l, `[[`, "n_pixels"))))
+  }
   geom <- sf::st_transform(sf::st_geometry(units), 2154)
   dims <- unique(sf::st_dimension(geom))
   if (length(dims) != 1L || !dims %in% c(0L, 2L)) {

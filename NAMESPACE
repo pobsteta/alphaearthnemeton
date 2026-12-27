@@ -3,6 +3,7 @@
 S3method(print,aef_lidar_model)
 S3method(print,aef_species_model)
 export(LIDAR_VARIABLES)
+export(aef_bind_years)
 export(aef_cache_dir)
 export(aef_check_species_map)
 export(aef_dequantize)

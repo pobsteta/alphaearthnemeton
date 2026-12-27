@@ -9,23 +9,31 @@ aef_species_model(
   features = NULL,
   trees = 500,
   max_per_forest = Inf,
-  seed = 1
+  seed = 1,
+  networks = 0
 )
 }
 \arguments{
 \item{data}{Data frame with \code{class} (factor), \code{conifer} (logical) and the
 predictors; optionally \code{forest}.}
 
-\item{features}{Predictor names. Default: the \code{A00}... columns.}
+\item{features}{Predictor names. Default: the \code{A00}... columns, or the
+\code{A00_2020}... columns of \code{\link[=aef_bind_years]{aef_bind_years()}} when there are any.}
 
 \item{trees}{Number of trees.}
 
 \item{max_per_forest}{Maximum number of rows per forest.}
 
 \item{seed}{Random seed.}
+
+\item{networks}{Number of small neural networks (one hidden layer of 128
+units, written in R) trained beside the random forest. Above 0, the
+probabilities are the mean of the forest and of the networks, half and
+half. Three are enough; the default, 0, keeps the random forest alone.}
 }
 \value{
-An \code{aef_species_model}: \code{model} (ranger), \code{features}, \code{classes}
+An \code{aef_species_model}: \code{model} (ranger), \code{networks}, \code{years} (of a
+model on several years), \code{features}, \code{classes}
 (the class names; the map code of a class is its position minus one),
 \code{conifer} (logical, named by class), \code{n} (rows per class) and \code{ids}
 (the \code{patch_id} of the training rows, in the order of the out-of-bag

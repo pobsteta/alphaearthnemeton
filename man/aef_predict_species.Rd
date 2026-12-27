@@ -23,7 +23,9 @@ aef_predict_species(
 
 \item{aoi}{sf polygons of the area to map, any CRS.}
 
-\item{year}{One year.}
+\item{year}{One year. With a model trained on several years (see
+\code{\link[=aef_bind_years]{aef_bind_years()}}), the embeddings of all its years are read, and \code{year},
+one of them, is the year written on the map.}
 
 \item{forest}{Optional sf polygons of the forest, for instance BD Foret V2
 from \code{\link[=bdforet_fetch]{bdforet_fetch()}}.}
