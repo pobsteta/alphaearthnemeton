@@ -152,3 +152,42 @@ prédite), avec le poids de chacune. Sorties : `placettes.gpkg`, `placettes.csv`
 précision globale (avec erreur type) et par essence, estimateur stratifié ; une placette
 non visitée laisse son poids aux autres de sa strate. Tests sur carte simulée, sans réseau.
 Pas d'exemple sur une carte réelle : aucune carte produite n'est sur cette machine.
+
+## 6. Apprentissage sur les cinq départements v3
+
+Scripts : `d5.py A B C D`, puis `d5ev.py`. Apprentissage : national (102 648 points) et
+départements (80 940 points, 79 carrés), rien à moins de 10 km d'une zone de test. Contrôle :
+points purs des 67 zones, 62 groupes. Un seul essai par réglage.
+
+| Modèle, avec les a priori | Accord, 14 essences | Équilibré, 14 | Accord, 21 essences |
+|---|---|---|---|
+| National seul, fréquence locale | 90,0 % | 89,8 % | 79,9 % |
+| + départements, 16 essences, + code V2 | 91,4 % | 91,7 % | 82,3 % |
+| **+ départements, 21 essences, + code V2** | **91,1 %** | **91,8 %** | **84,9 %** |
+| + départements, 18 essences (sans frêne, charme, saule), + code V2 | 91,3 % | 91,7 % | 84,2 % |
+
+Écarts (bootstrap sur les groupes, 95 %) : départements sans a priori, 16 essences contre
+national seul : accord 14 +0,2 point [-1,0 ; +1,2]. Code V2 du pixel (16 essences) : accord 14
++1,2 [+0,7 ; +1,8]. 21 essences contre 16 : accord 14 -0,3 [-0,8 ; +0,1], accord 21 +2,6
+[+0,3 ; +5,5]. 21 essences contre national et fréquence locale : accord 14 +1,1 [+0,1 ; +2,1],
+accord 21 +4,9 [+2,5 ; +7,8].
+
+| Essence | Rappel | Précision | Groupes de zones |
+|---|---|---|---|
+| Aulne | 67 % | 87 % | 11 |
+| Cèdre | 79 % | 96 % | 5 |
+| Arbousier | 47 % | 100 % | 1 |
+| Bouleau | 34 % | 78 % | 30 |
+| Frêne | 16 % | 63 % | 24 |
+| Charme | 13 % | 27 % | 7 |
+| Saule | 7 % | 21 % | 12 |
+
+Sans frêne, charme ni saule (18 essences contre 21) : accord 14 +0,1 [-0,3 ; +0,7], équilibré 14
+0,0 [-0,5 ; +0,4], accord 21 -0,7 [-1,4 ; 0,0]. Rappel de l'aulne 67 → 60 %, du bouleau 34 → 32 %,
+de l'arbousier 47 → 35 %. Rien à gagner à les exclure de l'apprentissage.
+
+55 % des points de frêne sont dits peuplier et 59 % des points de charme, chêne. Le bouleau et
+le saule sont moins bien retrouvés que dans la validation croisée du point 1 (rappel 55 et
+70 %), où le modèle apprenait aussi sur d'autres zones de test. La précision du bouleau et du
+saule n'est pas comparable à celle du point 1 : elle compte ici aussi les points de frêne,
+d'aulne, de charme, de cèdre et d'arbousier.

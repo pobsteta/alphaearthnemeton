@@ -4,7 +4,14 @@
 \alias{aef_species_prior}
 \title{Regional frequency of the species}
 \usage{
-aef_species_prior(bdforet, classes, merge = NULL, alpha = 0.25, smooth = 0.01)
+aef_species_prior(
+  bdforet,
+  classes,
+  merge = NULL,
+  alpha = 0.25,
+  smooth = 0.01,
+  neutral = NULL
+)
 }
 \arguments{
 \item{bdforet}{sf polygons of BD Foret V2 around the area, from
@@ -19,6 +26,11 @@ aef_species_prior(bdforet, classes, merge = NULL, alpha = 0.25, smooth = 0.01)
 divides it by four on a log scale, 0 for none.}
 
 \item{smooth}{Share spread evenly over the classes before the power.}
+
+\item{neutral}{Classes that BD Foret V2 does not map (for instance
+\code{"Bouleau"} and \code{"Saule"}, learnt from BD Foret v3): they get the
+geometric mean of the weights of the other classes instead of the weight
+of an absent species.}
 }
 \value{
 Named vector of weights, one per class, for the \code{prior} argument of

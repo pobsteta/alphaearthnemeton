@@ -237,11 +237,16 @@ aef_dimension_importance <- function(model, data, repeats = 3, seed = 1) {
 #' @param alpha Power of the share: 1 for the full correction, 0.25 (default)
 #'   divides it by four on a log scale, 0 for none.
 #' @param smooth Share spread evenly over the classes before the power.
+#' @param neutral Classes that BD Foret V2 does not map (for instance
+#'   `"Bouleau"` and `"Saule"`, learnt from BD Foret v3): they get the
+#'   geometric mean of the weights of the other classes instead of the weight
+#'   of an absent species.
 #' @return Named vector of weights, one per class, for the `prior` argument of
 #'   [aef_predict_species()], with the attribute `area_ha` (area of each class
 #'   in BD Foret).
 #' @export
-aef_species_prior <- function(bdforet, classes, merge = NULL, alpha = 0.25, smooth = 0.01) {
+aef_species_prior <- function(bdforet, classes, merge = NULL, alpha = 0.25, smooth = 0.01,
+                              neutral = NULL) {
   b <- sf::st_as_sf(bdforet)
   names(b)[tolower(names(b)) == "code_tfv"] <- "code_tfv"
   if (!"code_tfv" %in% names(b)) cli::cli_abort("No {.field code_tfv} column in {.arg bdforet}.")
@@ -254,9 +259,14 @@ aef_species_prior <- function(bdforet, classes, merge = NULL, alpha = 0.25, smoo
   surface <- stats::setNames(numeric(length(classes)), classes)
   s <- tapply(a[!is.na(k)], k[!is.na(k)], sum)
   surface[as.integer(names(s))] <- s
-  part <- if (sum(surface) > 0) surface / sum(surface) else rep(1 / length(classes), length(classes))
-  part <- (1 - smooth) * part + smooth / length(classes)
-  out <- stats::setNames(as.numeric(part^alpha), classes)
+  v2 <- !tolower(classes) %in% tolower(neutral)
+  if (!any(v2)) cli::cli_abort("{.arg neutral} names every class.")
+  part <- if (sum(surface[v2]) > 0) surface[v2] / sum(surface[v2]) else rep(1 / sum(v2), sum(v2))
+  part <- (1 - smooth) * part + smooth / sum(v2)
+  w <- numeric(length(classes))
+  w[v2] <- part^alpha
+  w[!v2] <- exp(mean(log(w[v2])))
+  out <- stats::setNames(w, classes)
   attr(out, "area_ha") <- surface
   out
 }
@@ -290,6 +300,9 @@ aef_species_prior <- function(bdforet, classes, merge = NULL, alpha = 0.25, smoo
 #' @param workers Parallel workers for the LiDAR metrics.
 #' @param prior Optional weights of the classes from [aef_species_prior()]:
 #'   the probabilities are multiplied by them and renormalised (`PRIOR` tag).
+#' @param code_prior Optional [aef_code_prior()]: the probabilities of each
+#'   pixel are also multiplied by the weights of its BD Foret V2 code, read
+#'   in `forest` (required), and renormalised (`PRIOR_CODE_V2` tag).
 #' @return A SpatRaster with two layers: `class` (categorical, code 0 for the
 #'   first class) and `confidence` (highest probability, 0 to 100). The class
 #'   names, groups, year and attribution are kept as metadata tags and
@@ -302,7 +315,7 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
                                 exclude_codes = c("LA4", "LA6"), crs = 2154,
                                 cache_dir = aef_cache_dir(), index = NULL,
                                 lidar_dir = file.path(aef_cache_dir(), "lidarhd"),
-                                workers = 1, prior = NULL) {
+                                workers = 1, prior = NULL, code_prior = NULL) {
   empile <- inherits(model, "aef_lidar_model")
   if (!inherits(model, "aef_species_model") && !empile) {
     cli::cli_abort("{.arg model} must come from {.fn aef_species_model} or {.fn aef_lidar_model}.")
@@ -316,20 +329,11 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
     }
     prior <- prior[model$classes]
   }
-  if (length(model$years)) {
-    if (!year %in% model$years) {
-      cli::cli_abort("{.arg year} must be one of the years of the model: {.val {model$years}}.")
-    }
-    emb <- aef_fetch(aoi, years = model$years, crs = crs, cache_dir = cache_dir, index = index)
-    emb <- terra::rast(lapply(model$years, function(a) {
-      r <- emb[[as.character(a)]]
-      stats::setNames(r, paste0(names(r), "_", a))
-    }))
-  } else {
-    emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
+  if (!is.null(code_prior)) {
+    if (!inherits(code_prior, "aef_code_prior")) cli::cli_abort("{.arg code_prior} must come from {.fn aef_code_prior}.")
+    if (is.null(forest)) cli::cli_abort("{.arg code_prior} needs {.arg forest} (BD Foret V2 with {.field code_tfv}).")
   }
-  manque <- setdiff(model$features, names(emb))
-  if (length(manque)) cli::cli_abort("Bands missing from the embeddings: {.val {manque}}.")
+  emb <- .embeddings_modele(model, aoi, year, crs, cache_dir, index)
   zone <- terra::vect(sf::st_transform(.aef_aoi_sf(aoi), terra::crs(emb)))
   garde <- terra::rasterize(zone, emb[[1]])
   masque <- "none"
@@ -345,13 +349,23 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
   if (all(is.na(terra::values(emb[[1]], mat = FALSE)))) {
     cli::cli_abort("No valid pixel to classify over {.arg aoi}.")
   }
+  codes <- NULL
+  if (!is.null(code_prior)) {
+    codes <- terra::mask(.raster_codes(forest, emb, code_prior), garde)
+    emb <- c(emb, codes)
+  }
   out <- terra::predict(emb, model, na.rm = TRUE, fun = function(m, d, ...) {
-    p <- .ponderer(.probas(m, d), prior)
+    p <- .probas(m, d)
+    if (!is.null(code_prior)) {
+      p <- p * .poids_code(code_prior, d[["code_v2_pixel"]], m$classes)
+      p <- p / pmax(rowSums(p), .Machine$double.eps)
+    }
+    p <- .ponderer(p, prior)
     cbind(class = max.col(p, "first") - 1L,
           confidence = round(100 * apply(p, 1, max)))
   })
   names(out) <- c("class", "confidence")
-  lid <- if (empile) .affiner_lidar(out, emb, modele, aoi, lidar_dir, workers, prior)
+  lid <- if (empile) .affiner_lidar(out, emb, modele, aoi, lidar_dir, workers, prior, code_prior)
   if (!is.null(lid)) out <- lid$carte
   out <- .etiqueter(out, model$classes, model$conifer[model$classes], year, masque)
   if (!is.null(lid)) terra::metags(out) <- c(LIDAR = lid$tag)
@@ -360,11 +374,34 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
   if (!is.null(prior)) {
     terra::metags(out) <- c(PRIOR = paste(sprintf("%s %.3f", names(prior), prior), collapse = "; "))
   }
+  if (!is.null(code_prior)) {
+    terra::metags(out) <- c(PRIOR_CODE_V2 = sprintf("%d codes BD Foret V2, alpha %.2f, %d points",
+                                                    nrow(code_prior$weights), code_prior$alpha, code_prior$points))
+  }
   out
 }
 
+# Embeddings de la zone, avec les noms de bandes attendus par le modele.
+.embeddings_modele <- function(model, aoi, year, crs, cache_dir, index) {
+  if (length(model$years)) {
+    if (!year %in% model$years) {
+      cli::cli_abort("{.arg year} must be one of the years of the model: {.val {model$years}}.")
+    }
+    emb <- aef_fetch(aoi, years = model$years, crs = crs, cache_dir = cache_dir, index = index)
+    emb <- terra::rast(lapply(model$years, function(a) {
+      r <- emb[[as.character(a)]]
+      stats::setNames(r, paste0(names(r), "_", a))
+    }))
+  } else {
+    emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
+  }
+  manque <- setdiff(model$features, names(emb))
+  if (length(manque)) cli::cli_abort("Bands missing from the embeddings: {.val {manque}}.")
+  emb
+}
+
 # Reclasse avec le modele empile les pixels couverts par le LiDAR HD.
-.affiner_lidar <- function(out, emb, modele, aoi, lidar_dir, workers, prior = NULL) {
+.affiner_lidar <- function(out, emb, modele, aoi, lidar_dir, workers, prior = NULL, code_prior = NULL) {
   cellules <- which(!is.na(terra::values(out[["class"]], mat = FALSE)))
   xy <- terra::xyFromCell(out, cellules)
   pts <- sf::st_as_sf(data.frame(x = xy[, 1], y = xy[, 2]), coords = c("x", "y"),
@@ -382,7 +419,12 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
   if (any(ok)) {
     x <- cbind(terra::extract(emb, cellules[ok])[, modele$base$features, drop = FALSE],
                met[ok, modele$lidar_features, drop = FALSE])
-    p <- .ponderer(.probas_lidar(modele, x), prior)
+    p <- .probas_lidar(modele, x)
+    if (!is.null(code_prior)) {
+      p <- p * .poids_code(code_prior, terra::extract(emb[["code_v2_pixel"]], cellules[ok])[, 1], colnames(p))
+      p <- p / pmax(rowSums(p), .Machine$double.eps)
+    }
+    p <- .ponderer(p, prior)
     cl <- out[["class"]]; cf <- out[["confidence"]]
     cl[cellules[ok]] <- max.col(p, "first") - 1L
     cf[cellules[ok]] <- round(100 * apply(p, 1, max))
@@ -466,7 +508,7 @@ aef_read_species_map <- function(x, confidence = NULL) {
   carte <- .etiqueter(carte, classes, conifer[order(codes)],
                       tags$ANNEE_EMBEDDINGS %||% NA, tags$MASQUE_FORET %||% "none",
                       tags$DATE_PREDICTION %||% format(Sys.Date()))
-  for (n in intersect(c("LIDAR", "PRIOR"), names(tags))) {
+  for (n in intersect(c("LIDAR", "PRIOR", "PRIOR_CODE_V2"), names(tags))) {
     terra::metags(carte) <- stats::setNames(tags[[n]], n)
   }
   carte
@@ -770,7 +812,7 @@ aef_check_species_map <- function(map, bdforet = NULL, oso = NULL, threshold = 5
   terra::coltab(r) <- data.frame(value = codes, col = .couleur(codes))
   terra::metags(r) <- unlist(tags[intersect(names(tags), c(
     "ATTRIBUTION", "CLASSES", "GROUPES", "MASQUE_FORET", "DATE_PREDICTION",
-    "ANNEE_EMBEDDINGS", "LISSAGE", "LIDAR", "PRIOR", "ANNEES_MODELE", "RESEAUX"))])
+    "ANNEE_EMBEDDINGS", "LISSAGE", "LIDAR", "PRIOR", "PRIOR_CODE_V2", "ANNEES_MODELE", "RESEAUX"))])
   terra::writeRaster(r, fichier, datatype = "INT1U", NAflag = .NODATA_CLASSE,
                      gdal = c("COMPRESS=DEFLATE", "TILED=YES"), overwrite = TRUE)
   writeLines(.qml_classes(classes), .qml(fichier), useBytes = TRUE)
