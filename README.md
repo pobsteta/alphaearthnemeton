@@ -203,6 +203,98 @@ téléchargement des dalles et environ 15 minutes de plus pour 500 ha.
 Fonctions : `lidar_tiles()`, `lidar_download()`, `lidar_metrics()`,
 `aef_lidar_model()`, `aef_lidar_benchmark()`.
 
+## BD Forêt v3 et code V2 du pixel
+
+L'IGN diffuse deux jeux de la BD Forêt v3, tous deux utilisés ici :
+
+| Jeu | Contenu | Usage | Script |
+|---|---|---|---|
+| Cinq départements (Dordogne, Hérault, Isère, Loiret, Haut-Rhin) | GeoPackage, IA corrigée par photo-interprétation, millésimes 2023 et 2024 | apprentissage | `reference_bdforet_v3.R` |
+| 67 zones de quelques km² (bêta, juin 2026) | WMS de la Géoplateforme, IA brute | contrôle | `reference_bdforet_v3_zones_test.R` |
+
+Le premier script télécharge les départements, puis tire 82 691 points dans
+15 178 peuplements purs, répartis dans 80 carrés de 10 km. Il lit leur code BD
+Forêt V2 et leurs embeddings de 2020 à 2024. Aux 14 essences du jeu national
+s'en ajoutent sept que la V2 ne distingue pas : bouleau, saule, frêne, aulne,
+charme, cèdre et arbousier.
+
+```sh
+S3=$(Rscript -e 'cat(system.file("scripts/reference_bdforet_v3.R", package = "alphaearthnemeton"))')
+Rscript "$S3" sortie=data/v3
+Rscript "$S" carte zone=ma_foret.gpkg annee=2024 annees_modele=2020,2021,2022,2023,2024 reseaux=2
+```
+
+L'extraction dure environ une heure (le réseau en fixe le rythme) et reprend
+où elle en était si on relance la commande. Le lanceur ajoute ces points au
+jeu national avec `v3=oui` (par défaut, dès que les tables
+`data/v3/embeddings_v3_<année>.rds` existent) ; `exclues=` retire une essence.
+
+Deux a priori multiplient ensuite les probabilités de chaque pixel :
+
+- la fréquence locale (`frequence=oui`, ci-dessus) ; les essences absentes de
+  la V2 y reçoivent un poids neutre (moyenne géométrique des autres, argument
+  `neutral` de `aef_species_prior()`) ;
+- le code BD Forêt V2 du pixel (`code_v2=oui`, par défaut avec `v3=oui` et
+  `masque=oui`) : `aef_code_prior()` apprend sur les points v3 le rapport
+  P(essence | code V2) / P(essence), à la puissance `alpha_code=0.5`. Sur les
+  67 zones, près de la moitié du saule est dans le code `FF1-49-49` (autres
+  feuillus purs), où ce rapport vaut 38.
+
+Résultats sur les 67 zones, avec un modèle appris sur le jeu national et sur
+ces mêmes zones (5 plis par groupe de zones, réseaux et forêt aléatoire sur 5
+années, voir `data-raw/essences_suite/RESULTATS.md`) :
+
+| Réglage | Accord, 14 essences | Équilibré, 16 | Bouleau rappel / précision | Saule rappel / précision |
+|---|---|---|---|---|
+| Sans a priori | 85,0 % | 83,5 % | 57 / 77 % | 72 / 90 % |
+| Fréquence locale | 90,7 % | 86,0 % | 41 / 81 % | 67 / 93 % |
+| Fréquence locale + code V2 | 92,1 % | 87,6 % | 55 / 82 % | 70 / 90 % |
+
+L'apprentissage sur les cinq départements n'est pas encore évalué. Avec les
+seules 67 zones, le frêne, l'aulne et le charme restaient presque introuvables
+(rappel de 0 à 8 %) et le cèdre incertain (32 %, 5 groupes de zones). Ces
+scores mesurent un accord avec la v3, elle-même produite avec de l'IA.
+
+## Zone d'applicabilité (méthode CAST)
+
+Le lanceur indique où la carte sort de ce que le modèle a appris (`aoa=oui`,
+par défaut), avec la méthode du paquet [CAST](https://hannameyer.github.io/CAST/)
+(Meyer et Pebesma, 2021), réécrite dans le paquet : CAST n'est pas nécessaire.
+
+- **Indice de dissimilarité (DI)** : distance du pixel au point
+  d'apprentissage le plus proche, rapportée à la distance moyenne entre ces
+  points. Chaque dimension est pesée par son importance dans le modèle.
+- **Zone d'applicabilité (AOA)** : pixels dont l'indice est sous le seuil
+  observé entre forêts différentes du jeu d'apprentissage. Au-delà, les scores
+  de validation ne disent rien de la prédiction.
+- **Densité locale (LPD)** : nombre de points d'apprentissage sous ce seuil.
+
+Sorties : `aoa_<année>_l93.tif` (1 dedans, 0 dehors) et
+`dissimilarite_<année>_l93.tif` (indice et densité) ; le rapport donne la part
+de la carte dans le domaine. En R :
+
+```r
+domaine <- aef_applicability(modele, donnees)
+aef_applicability_map(domaine, carte, zone, 2024)
+```
+
+Cette carte complète la confiance, elle ne la remplace pas. Essai sur les 67
+zones v3 (4 000 points de référence, plis par groupe de zones) :
+
+| Question | Indice de dissimilarité | Confiance |
+|---|---|---|
+| Repérer les erreurs dans les peuplements purs (AUC) | 0,55 | 0,85 |
+| Repérer l'arbousier, non appris (AUC, une seule zone) | 0,88 | 0,46 |
+| Repérer l'aulne, non appris (AUC) | 0,84 | 0,86 |
+| Repérer le charme, non appris (AUC) | 0,26 | 0,81 |
+
+(AUC : 0,5 = hasard, 1 = parfait.) Seuls 1,7 % des points purs sont hors du
+domaine : le jeu national couvre presque toute la forêt française. L'accord y
+est de 80 %, contre 84 % dedans, un écart qui ne se distingue pas du hasard.
+Une essence non apprise n'est hors du domaine que dans 0 à 13 % des cas, et
+les peuplements mélangés passent pour ordinaires. Donc : un pixel dehors est à
+vérifier ; un pixel dedans n'est pas garanti.
+
 ## Contrôle de terrain
 
 L'étape `terrain` du lanceur (ou `aef_field_plan()`) tire les placettes d'un

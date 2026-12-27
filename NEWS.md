@@ -1,5 +1,25 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Zone d'applicabilité, d'après la méthode du paquet CAST (Meyer et Pebesma,
+  2021) : `aef_applicability()` (indice de dissimilarité et seuil, chaque
+  point comparé aux autres forêts) et `aef_applicability_map()` (indice,
+  densité locale de points, dedans ou dehors). Le lanceur écrit
+  `aoa_<année>_l93.tif` et `dissimilarite_<année>_l93.tif` (`aoa=oui`, par
+  défaut) et le rapport donne la part de la carte dans le domaine. L'indice
+  signale des pixels inhabituels, pas les erreurs : voir le README.
+- BD Forêt v3 : `inst/scripts/reference_bdforet_v3.R` tire 82 691 points de
+  peuplements purs dans les cinq départements diffusés par l'IGN (Dordogne,
+  Hérault, Isère, Loiret, Haut-Rhin), avec leurs embeddings 2020 à 2024 et
+  leur code V2. `v3=oui` du lanceur les ajoute au jeu national (par défaut
+  quand les tables existent). Sept essences de plus : bouleau, saule, frêne,
+  aulne, charme, cèdre, arbousier. Leur gain n'est pas encore mesuré.
+  `reference_bdforet_v3_zones_test.R` prépare le jeu de contrôle : les 67
+  zones du jeu de test bêta de juin 2026.
+- A priori par code BD Forêt V2 du pixel : `aef_code_prior()` et argument
+  `code_prior` de `aef_predict_species()` (`code_v2=oui` du lanceur) ;
+  argument `neutral` de `aef_species_prior()` pour les essences absentes de la
+  V2. Sur les 67 zones de test, en validation croisée, les deux a priori
+  portent l'accord sur 14 essences de 85,0 % à 92,1 %.
 - Contrôle de terrain : `aef_field_plan()` (placettes tirées par essence
   prédite et classe de confiance, espacées, au cœur de zones homogènes, avec
   leur poids ; GeoPackage, CSV et protocole prêts pour le terrain),

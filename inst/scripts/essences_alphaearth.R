@@ -31,6 +31,9 @@
 #                  frequence=oui (defaut) : probabilites ponderees par la part de
 #                  surface de chaque essence dans la BD Foret a frequence_km
 #                  autour de la zone (defaut 10), a la puissance alpha (0.25)
+#                  aoa=oui (defaut) : zone d'applicabilite (methode du paquet
+#                  CAST), aoa_<annee>_l93.tif (1 dedans, 0 dehors) et
+#                  dissimilarite_<annee>_l93.tif (indice, densite de points)
 #   fiches         une page par UGF avec orthophotos et dates de vol IGN
 #   terrain        plan de controle de terrain de la carte (apres l'etape carte) :
 #                  placettes= placettes (defaut 60) tirees par essence predite et
@@ -51,7 +54,7 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              national = "data/national", fourre_tout = "non",
              lidar = "non", lidar_table = "", processus = "1",
              annees_modele = "", reseaux = "0",
-             frequence = "oui", frequence_km = "10", alpha = "0.25",
+             frequence = "oui", frequence_km = "10", alpha = "0.25", aoa = "oui",
              ugf = "", colonne_ugf = "", ign = "oui", separees = "non",
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
@@ -197,6 +200,19 @@ if (etape == "carte") {
   prod <- file.path(dossier, "livrables")
   aef_species_products(carte, zone, prod, window = as.integer(args$fenetre),
                        min_area = as.numeric(args$surface_min_ha))
+  if (oui(args$aoa)) {
+    domaine <- garde("applicabilite", aef_applicability(modele, donnees))
+    print(domaine)
+    r <- aef_applicability_map(domaine, carte, zone, annee)
+    terra::writeRaster(r[["aoa"]], file.path(prod, sprintf("aoa_%s_l93.tif", annee)), datatype = "INT1U",
+                       NAflag = 255, gdal = "COMPRESS=DEFLATE", overwrite = TRUE)
+    terra::writeRaster(r[[c("di", "lpd")]], file.path(prod, sprintf("dissimilarite_%s_l93.tif", annee)),
+                       datatype = "FLT4S", gdal = "COMPRESS=DEFLATE", overwrite = TRUE)
+    dedans <- terra::global(r[["aoa"]], "mean", na.rm = TRUE)[1, 1]
+    message(sprintf("Zone d'applicabilite : %.1f %% des pixels classes", 100 * dedans))
+    reglages$aoa_share <- dedans
+    reglages$aoa_threshold <- domaine$threshold
+  }
   ctrl <- aef_check_species_map(file.path(prod, sprintf("essences_%s_l93.tif", annee)),
                                 bdforet = masque, oso = oso)
   aef_species_report(prod, file.path(prod, sprintf("rapport_essences_%s_%s.pdf", nom_zone, annee)),

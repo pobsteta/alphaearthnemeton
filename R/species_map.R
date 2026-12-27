@@ -316,20 +316,7 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
     }
     prior <- prior[model$classes]
   }
-  if (length(model$years)) {
-    if (!year %in% model$years) {
-      cli::cli_abort("{.arg year} must be one of the years of the model: {.val {model$years}}.")
-    }
-    emb <- aef_fetch(aoi, years = model$years, crs = crs, cache_dir = cache_dir, index = index)
-    emb <- terra::rast(lapply(model$years, function(a) {
-      r <- emb[[as.character(a)]]
-      stats::setNames(r, paste0(names(r), "_", a))
-    }))
-  } else {
-    emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
-  }
-  manque <- setdiff(model$features, names(emb))
-  if (length(manque)) cli::cli_abort("Bands missing from the embeddings: {.val {manque}}.")
+  emb <- .embeddings_modele(model, aoi, year, crs, cache_dir, index)
   zone <- terra::vect(sf::st_transform(.aef_aoi_sf(aoi), terra::crs(emb)))
   garde <- terra::rasterize(zone, emb[[1]])
   masque <- "none"
@@ -361,6 +348,25 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
     terra::metags(out) <- c(PRIOR = paste(sprintf("%s %.3f", names(prior), prior), collapse = "; "))
   }
   out
+}
+
+# Embeddings de la zone, avec les noms de bandes attendus par le modele.
+.embeddings_modele <- function(model, aoi, year, crs, cache_dir, index) {
+  if (length(model$years)) {
+    if (!year %in% model$years) {
+      cli::cli_abort("{.arg year} must be one of the years of the model: {.val {model$years}}.")
+    }
+    emb <- aef_fetch(aoi, years = model$years, crs = crs, cache_dir = cache_dir, index = index)
+    emb <- terra::rast(lapply(model$years, function(a) {
+      r <- emb[[as.character(a)]]
+      stats::setNames(r, paste0(names(r), "_", a))
+    }))
+  } else {
+    emb <- aef_fetch(aoi, years = year, crs = crs, cache_dir = cache_dir, index = index)
+  }
+  manque <- setdiff(model$features, names(emb))
+  if (length(manque)) cli::cli_abort("Bands missing from the embeddings: {.val {manque}}.")
+  emb
 }
 
 # Reclasse avec le modele empile les pixels couverts par le LiDAR HD.

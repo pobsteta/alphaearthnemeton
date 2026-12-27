@@ -33,7 +33,8 @@
 #'   with an [aef_lidar_model()].
 #' @param settings Named list shown in the settings table and used in the
 #'   text: `radius_km`, `exclusion_m`, `block_km`, `exclude_codes`,
-#'   `merges` (character), `label_year`, `squares` (national source).
+#'   `merges` (character), `label_year`, `squares` (national source),
+#'   `aoa_share` and `aoa_threshold` (area of applicability).
 #' @return `file`, invisibly.
 #' @export
 aef_species_report <- function(products, file, zone_name = basename(products),
@@ -143,6 +144,11 @@ aef_species_report <- function(products, file, zone_name = basename(products),
   } else if (bdf) {
     reg <- rbind(reg, data.frame(r = c("Rayon des \u00e9tiquettes", "Blocs de validation"),
                                  v = c(paste(.fr(settings$radius_km %||% NA, 0), "km"), paste(.fr(settings$block_km %||% 5, 0), "km"))))
+  }
+  if (!is.null(settings$aoa_share)) {
+    reg <- rbind(reg, data.frame(r = "Zone d'applicabilit\u00e9 du mod\u00e8le (m\u00e9thode CAST)",
+                                 v = paste0(.fr(100 * settings$aoa_share, 1), " % des pixels class\u00e9s ressemblent aux points d'apprentissage (indice de dissimilarit\u00e9 sous ",
+                                            .fr(settings$aoa_threshold, 2), "). Un pixel dedans peut \u00eatre faux : lire aussi la confiance.")))
   }
   if (length(merges)) reg <- rbind(reg, data.frame(r = paste("Regroupement", seq_along(merges)), v = merges))
   if (!is.null(prod$date_prediction)) reg <- rbind(reg, data.frame(r = "Date de pr\u00e9diction", v = .date_fr(prod$date_prediction)))
