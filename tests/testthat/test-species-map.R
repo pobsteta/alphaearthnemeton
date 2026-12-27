@@ -106,7 +106,7 @@ test_that("map, products and checks run end to end on simulated tiles", {
                                           by_class = data.frame(model = rep(c("AlphaEarth", "AlphaEarth + LiDAR"), each = 3),
                                                                 class = rep(m$classes, 2), n_patches = 100,
                                                                 recall = c(0.6, 0.5, 0.7, 0.65, 0.6, 0.66))),
-                                        settings = list(squares = 7, exclusion_m = 500)))
+                                        settings = list(squares = 7, exclusion_m = 500, v3_points = 50, v3_squares = 3)))
     expect_gt(file.size("rapport_nat.pdf"), 10000)
 
     parc$ug_id <- c("a", "b")
