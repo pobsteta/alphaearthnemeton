@@ -77,19 +77,50 @@ test_that("aef_nbr masks clouds and removes the ESA offset only when due", {
   })
 })
 
-test_that(".coupe_nbr dates a cut and ignores a dry summer", {
+test_that(".coupe_nbr counts the pixels that fall, near the radar year", {
   j <- as.Date(as.vector(outer(c("06-15", "07-20", "08-25"), 2019:2024, function(m, a) paste(a, m, sep = "-"))))
   j <- sort(j)
   coupe <- ifelse(j >= as.Date("2022-07-01"), 0.2, 0.65)
-  r <- .coupe_nbr(j, coupe)
+  vert <- rep(0.65, length(j))
+  serie <- function(n) rbind(matrix(coupe, n, length(j), byrow = TRUE),
+                             matrix(vert, 10 - n, length(j), byrow = TRUE))
+  # 3 pixels sur 10 suffisent, 2 non ; les dates viennent de ces 3 pixels.
+  r <- .coupe_nbr(j, serie(3), 2022)
   expect_true(r$confirmee)
+  expect_equal(r$part, 0.3)
+  expect_equal(which(r$tombe), 1:3)
   expect_equal(r$debut, as.Date("2022-06-15"))
   expect_equal(r$fin, as.Date("2022-07-20"))
-  sec <- ifelse(format(j, "%Y") == "2022", 0.45, 0.65)
-  expect_false(.coupe_nbr(j, sec)$confirmee)
+  expect_false(.coupe_nbr(j, serie(2), 2022)$confirmee)
+  # A un an pres de la date du radar ; toutes les annees si elle manque.
+  expect_true(.coupe_nbr(j, serie(3), 2023)$confirmee)
+  expect_false(.coupe_nbr(j, serie(3), 2019)$confirmee)
+  expect_true(.coupe_nbr(j, serie(3), NA)$confirmee)
+  # Ni les feuilles tombees d'octobre, ni la repousse, ne donnent la date.
+  k <- as.Date(c("2021-07-15", "2021-10-20", "2022-06-15", "2022-08-01", "2022-10-20",
+                 "2023-07-15", "2024-07-15", "2024-10-20"))
+  x <- .coupe_nbr(k, rbind(c(0.65, 0.2, 0.65, 0.2, 0.1, 0.6, 0.65, 0.2)), 2022)
+  expect_equal(x$debut, as.Date("2022-06-15"))
+  expect_equal(x$fin, as.Date("2022-08-01"))
+  # Reboisement rapide : un seul ete bas suffit.
+  bref <- ifelse(format(j, "%Y") == "2022", 0.3, 0.65)
+  expect_true(.coupe_nbr(j, rbind(bref, bref), 2022)$confirmee)
   # Le creux d'hiver ne compte pas ; une serie vide n'est pas couverte.
-  expect_null(.coupe_nbr(as.Date("2022-01-10"), 0.1))
-  expect_null(.coupe_nbr(j, rep(NA_real_, length(j))))
+  expect_null(.coupe_nbr(as.Date("2022-01-10"), matrix(0.1)))
+  expect_null(.coupe_nbr(j, matrix(NA_real_, 2, length(j))))
+  expect_null(.coupe_nbr(j, serie(3), 2030))
+})
+
+test_that("a dry summer of the whole forest is not a cut", {
+  j <- as.Date(sprintf("%d-07-15", 2019:2024))
+  sec <- c(0.65, 0.65, 0.65, 0.45, 0.65, 0.65)
+  zone <- matrix(sec, 5, 6, byrow = TRUE)
+  recul <- .recul_foret(.etes(j, matrix(sec, 300, 6, byrow = TRUE)))
+  expect_equal(unname(recul), c(0, 0.2, 0.2, 0, 0), tolerance = 1e-9)
+  expect_true(.coupe_nbr(j, zone, 2022)$confirmee)
+  expect_false(.coupe_nbr(j, zone, 2022, recul = recul)$confirmee)
+  # Trop peu de foret autour : pas de correction.
+  expect_true(all(.recul_foret(.etes(j, matrix(sec, 50, 6, byrow = TRUE))) == 0))
 })
 
 test_that("aef_events names, dates and measures each event", {
@@ -197,6 +228,29 @@ test_that("a wrong SUFOSAT input is refused", {
     expect_error(f(sufosat = .sufosat_test(list(coupe_p, 95))), "YYDDD")
     expect_error(f(sufosat = terra::shift(terra::rast(.sufosat_test(list(coupe_p, 24230))), 1e5)), "cover")
     expect_error(f(sufosat_min = 0), "sufosat_min")
+    expect_error(f(drop = -1), "drop")
+    expect_error(f(drop_share = 0.25), "drop_share")
     expect_null(f(sufosat = .sufosat_test())$zones)
+  })
+})
+
+test_that("a cut that fills a third of a radar patch marks only its own pixels", {
+  withr::with_tempdir({
+    n <- terra::ncell(.g20())
+    tiers <- .carre(846800, 6686800, 60)
+    for (a in 2021:2025) {
+      nbr <- rep(0.6, n)
+      if (a >= 2023) nbr[.dans(tiers)] <- 0.1
+      .scene("s2", sprintf("SENTINEL2A_%d0715-104808-490_L2A_T31TFN_C", a), nbr)
+    }
+    g <- terra::rast(.carte_ess(), nlyrs = 1L)
+    d <- .dans(coupe_p, g)
+    r <- c(terra::setValues(g, ifelse(d, 1, NA)), terra::setValues(g, ifelse(d, 23100, NA)))
+    e <- aef_events(.carte_ess(), "s2", radar = r)
+    expect_equal(e$zones$decision, "coupe rase")
+    expect_equal(e$zones$part_baisse, 0.36)
+    s <- tapply(e$areas$surface_ha, e$areas$evenement, sum)
+    expect_equal(s[["Coupe rase"]], 0.36)
+    expect_equal(sum(e$areas$surface_ha), 144)
   })
 })
