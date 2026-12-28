@@ -17,6 +17,7 @@ SystemRequirements: Quarto (which ships Typst) or Typst, for the PDF reports.
 Imports:
     cli,
     grDevices,
+    graphics,
     jsonlite,
     sf (>= 1.0-0),
     stats,

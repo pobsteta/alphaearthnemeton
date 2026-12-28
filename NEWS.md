@@ -1,5 +1,12 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Carte des événements : `aef_events()` croise la carte des essences avec les
+  feux (EFFIS et Sentinel-2), les zones du radar Sentinel-1 (`nemetonsar`)
+  confirmées ou non par Sentinel-2, et l'ICD de `nemeton` ; elle donne
+  l'essence, l'événement et ses dates par pixel, en raster, polygones et
+  tableaux. `aef_events_plot()` dessine la carte, `aef_nbr()` calcule le NBR
+  d'une scène Sentinel-2. Étape `evenements` du lanceur (`s2=`, `radar=`,
+  `icd=`). Réglée sur deux communes seulement : voir le README.
 - Rapport des essences : il cite la BD Forêt v3 parmi les étiquettes, avertit
   que l'accord avec la V2 n'est pas indépendant quand elle sert d'a priori, et
   la légende de la carte n'est plus coupée.

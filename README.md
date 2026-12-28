@@ -89,6 +89,7 @@ compris (Typst, fourni par Quarto : aucune installation LaTeX).
 | Contrôle (BD Forêt, OSO) | `aef_check_species_map()` |
 | Rapport PDF, fiches par UGF avec orthophotos IGN | `aef_species_report()`, `aef_ugf_sheets()` |
 | Coupes rases et feux (EFFIS, BDIFF), rapport | `effis_fires()`, `bdiff_fires()`, `aef_disturbances()`, `aef_disturbance_report()` |
+| Carte des événements (essence, feu, coupe rase, dépérissement possible, dates) | `aef_events()`, `aef_events_plot()`, `aef_nbr()` |
 
 Lanceur en ligne de commande, équivalent de `essences_alphaearth.sh` :
 
@@ -98,11 +99,45 @@ Rscript "$S" carte zone=ma_foret.gpkg annee=2024
 Rscript "$S" fiches zone=.../data/parcels.gpkg annee=2024
 Rscript "$S" zone centre=4.957,47.268 rayon_km=3 nom=couchey
 Rscript "$S" perturbations zone=couchey.gpkg annees=2024,2025
+Rscript "$S" evenements zone=couchey.gpkg annee=2024 s2=.../sentinel2_theia \
+  radar=.../coupes icd=.../annuel/2026.tif
 ```
 
 Vérifié contre les scripts Python sur les mêmes données : carte, produits et
 contrôle identiques (parcelles 2024), fiches UGF identiques (50 UGF),
 perturbations de Velars 2019-2021 identiques (seuils, taches, feux, BDIFF).
+
+## Carte des événements
+
+`aef_events()` donne pour chaque pixel l'essence, l'événement et les deux dates
+qui l'encadrent. Chaque source a son rôle :
+
+| Source | Rôle |
+|---|---|
+| Carte AlphaEarth | essence |
+| Sentinel-2 (cache de `nemeton`) | confirme et date les coupes rases, délimite les feux (chute du NBR) |
+| Sentinel-1 (`nemetonsar::nemetonsar_detecter()`) | signale les zones à contrôler |
+| ICD (`nemeton::run_icd_decoloration()`) | dépérissement possible |
+| EFFIS (`effis_fires()`) | périmètre et date des feux |
+
+`nemeton` et `nemetonsar` ne sont pas requis : la fonction lit leurs fichiers.
+
+Essai sur Couchey et Marsannay-la-Côte (Côte-d'Or, 1 320 ha de forêt), avec le
+feu du 29 juillet 2026 : 81 ha de feu net en forêt et 31 ha de feu léger
+probable, pour 90 ha brûlés et 150 ha parcourus selon la préfecture. Sur 19
+zones du radar, 2 sont le feu, 3 des coupes rases confirmées par Sentinel-2,
+10 sont écartées et 4 restent à vérifier, hors des images Sentinel-2.
+
+À savoir avant de s'en servir :
+
+- les seuils ont été choisis sur ces deux communes et rien n'a été vérifié sur
+  le terrain ;
+- le radar seul ne suffit pas, et des dates radar dispersées ne prouvent pas
+  une fausse alerte : deux des trois coupes confirmées en ont ;
+- une coupe partielle n'est pas vue, ni un feu au sol sous un couvert intact ;
+- « dépérissement possible » veut dire feuillage anormal cette année-là : une
+  sécheresse peut suffire ;
+- sans `fires`, un feu vu par le radar serait classé en coupe rase.
 
 ## Fréquence locale des essences
 
