@@ -254,3 +254,37 @@ test_that("a cut that fills a third of a radar patch marks only its own pixels",
     expect_equal(sum(e$areas$surface_ha), 144)
   })
 })
+
+test_that("a cut that the radar misses is found with Sentinel-2 alone", {
+  withr::with_tempdir({
+    n <- terra::ncell(.g20())
+    coupe <- .dans(coupe_p)
+    pre <- .dans(faux_p)
+    bande <- .dans(sf::st_sfc(sf::st_polygon(list(rbind(c(846100, 6686400), c(846500, 6686400),
+      c(846500, 6686440), c(846100, 6686440), c(846100, 6686400)))), crs = 2154))
+    for (a in 2020:2025) for (j in c("0615", "0820")) {
+      nbr <- rep(0.7, n)
+      # Une prairie seche, une bande etroite et un creux d'un seul ete ne comptent pas.
+      nbr[pre] <- if (a >= 2022) 0.2 else 0.5
+      if (a >= 2022) nbr[bande] <- 0.2
+      if (a == 2022) nbr[.dans(group_p)] <- 0.3
+      if (a > 2022 || (a == 2022 && j == "0820")) nbr[coupe] <- 0.2
+      .scene("s2", sprintf("SENTINEL2A_%d%s-104808-490_L2A_T31TFN_C", a, j), nbr)
+    }
+    e <- aef_events(.carte_ess(), "s2", dir = "sortie")
+    expect_equal(e$zones$decision, "coupe probable")
+    expect_equal(e$zones$source, "Sentinel-2")
+    expect_equal(e$zones$surface_ha, 1)
+    expect_equal(e$zones$date_debut, as.Date("2022-06-15"))
+    expect_equal(e$zones$date_fin, as.Date("2022-08-20"))
+    s <- tapply(e$areas$surface_ha, e$areas$evenement, sum)
+    expect_equal(s[["Coupe probable (Sentinel-2 seul)"]], 1)
+    expect_equal(sum(s), 144)
+    expect_true(file.exists(aef_events_plot(e, "e.png")))
+    expect_null(aef_events(.carte_ess(), "s2", s2_only = FALSE)$zones)
+    # Une coupe que le radar confirme n'est pas comptee deux fois.
+    e <- aef_events(.carte_ess(), "s2", sufosat = .sufosat_test(list(coupe_p, 22220)))
+    expect_equal(e$zones$decision, "coupe rase")
+    expect_error(aef_events(.carte_ess(), "s2", s2_only = NA), "s2_only")
+  })
+})

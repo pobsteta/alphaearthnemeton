@@ -56,7 +56,9 @@
 #                  l'ICD de nemeton (annuel/<annee>.tif). Feux : EFFIS et feux=.
 #                  sufosat= carte SUFOSAT publiee (raster des dates AAJJJ, usage
 #                  non commercial), qui confirme des coupes rases en plus.
-#                  Sans radar= ni sufosat= pas de coupe rase, sans icd= pas de
+#                  s2_seul=non : ne pas chercher les coupes que le radar
+#                  manque ("coupe probable", Sentinel-2 seul).
+#                  Sans radar= ni sufosat= pas de coupe confirmee, sans icd= pas de
 #                  deperissement.
 #                  livrables/evenements/
 # Les resultats vont dans travail= (defaut : ./essences_aef).
@@ -78,7 +80,7 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
              max_fiches = "30", placettes = "60", confiance = "50,80", min_strate = "2",
              espacement_m = "100", graine = "1",
-             s2 = "", radar = "", icd = "", sufosat = "")
+             s2 = "", radar = "", icd = "", sufosat = "", s2_seul = "oui")
 etapes <- c("carte", "fiches", "terrain", "zone", "perturbations", "evenements")
 if (is.na(etape) || !etape %in% etapes) {
   stop("Premiere valeur attendue : une etape parmi ", paste(etapes, collapse = ", "), ".")
@@ -324,7 +326,7 @@ if (etape == "evenements") {
   ev <- aef_events(file.path(prod, sprintf("essences_%s_l93.tif", annee)), args$s2, fires = feux,
                    radar = if (nzchar(args$radar)) args$radar, icd = if (nzchar(args$icd)) args$icd,
                    sufosat = if (nzchar(args$sufosat)) args$sufosat,
-                   aoi = zone, dir = dossier)
+                   s2_only = oui(args$s2_seul), aoi = zone, dir = dossier)
   aef_events_plot(ev, file.path(dossier, "evenements.png"), aoi = zone, fires = feux, title = nom_zone)
   print(ev$areas)
   if (!is.null(ev$zones)) print(ev$zones)

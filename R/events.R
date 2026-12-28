@@ -6,10 +6,10 @@
 .EVENEMENTS <- c(
   `0` = "Rien signal\u00e9", `1` = "D\u00e9p\u00e9rissement possible (ICD)",
   `2` = "Coupe rase", `3` = "Feu", `4` = "\u00c0 v\u00e9rifier (radar seul)",
-  `5` = "Feu l\u00e9ger probable", `9` = "D\u00e9p\u00e9rissement non suivi")
+  `5` = "Feu l\u00e9ger probable", `6` = "Coupe probable (Sentinel-2 seul)", `9` = "D\u00e9p\u00e9rissement non suivi")
 .EVENEMENTS_COULEURS <- c(
   `0` = "#d9e8d3", `1` = "#e8a33d", `2` = "#7a3fa0", `3` = "#c8321e",
-  `4` = "#2a6fd0", `5` = "#f08a7a", `9` = "#c9c9c9")
+  `4` = "#2a6fd0", `5` = "#f08a7a", `6` = "#c39bd8", `9` = "#c9c9c9")
 
 # Classes SCL masquees : sans donnee, sature, ombre, nuages, cirrus, neige.
 .SCL_MASQUE <- c(0, 1, 3, 8, 9, 10, 11)
@@ -297,6 +297,62 @@ aef_nbr <- function(scene) {
   r
 }
 
+# Coupes que le radar ne signale pas : taches de pixels dont le NBR d'ete baisse
+# de 0,15 de plus que la foret, la meme annee ou presque. Sans radar pour designer
+# le lieu, il faut en plus une foret dense avant (0,65), un coeur de 3 x 3 pixels,
+# une baisse moyenne de 0,20 et une baisse encore visible l'autre ete (0,04).
+# `foret` : raster, 1 = foret a parcourir. NULL sans tache.
+.coupes_s2 <- function(scenes, foret, pixel = 0.15, moyenne = 0.20, avant = 0.65,
+                       second = 0.04, mini = 0.5) {
+  an <- as.integer(format(scenes$date, "%Y"))
+  ete <- as.integer(format(scenes$date, "%m")) %in% 6:9
+  annees <- sort(unique(an[ete]))
+  if (length(annees) < 3L) return(NULL)
+  g <- terra::rast(aef_nbr(scenes$dossier[which(ete)[1]]))
+  cel <- which(!is.na(.sur_grille(foret, g)))
+  if (!length(cel)) return(NULL)
+  etes <- vapply(annees, function(a) {
+    v <- vapply(scenes$dossier[ete & an == a], function(d) {
+      n <- aef_nbr(d)
+      if (!terra::compareGeom(n, g, stopOnError = FALSE)) n <- terra::resample(n, g)
+      .valeurs(n)[cel]
+    }, numeric(length(cel)))
+    apply(matrix(v, length(cel)), 1, stats::median, na.rm = TRUE)
+  }, numeric(length(cel)))
+  etes <- matrix(etes, length(cel), dimnames = list(NULL, annees))
+  temoin <- round(seq(1, length(cel), length.out = min(5000L, length(cel))))
+  b <- .baisses(etes)
+  d <- sweep(b$avant - b$apres, 2, .recul_foret(etes[temoin, , drop = FALSE]))
+  d[is.na(d)] <- -Inf
+  k <- max.col(d, "first")
+  m <- d[cbind(seq_along(k), k)]
+  v <- rep(NA_real_, terra::ncell(g))
+  v[cel[m >= pixel]] <- 1
+  if (all(is.na(v))) return(NULL)
+  tache <- .valeurs(terra::patches(terra::setValues(g, v), directions = 4))
+  coeur <- .valeurs(terra::focal(terra::setValues(g, ifelse(is.na(v), 0, 1)), 3, "min", fillvalue = 0)) == 1
+  ha <- prod(terra::res(g)) / 1e4
+  tab <- lapply(split(seq_along(cel), tache[cel]), function(i) {
+    n <- table(k[i])
+    j <- as.integer(names(n)[which.max(n)]) + 1L
+    e <- colMeans(etes[i, , drop = FALSE], na.rm = TRUE)
+    av <- mean(e[max(1, j - 2):(j - 1)])
+    # Le moins bas des deux etes ; inconnu pour la derniere annee.
+    reste <- if (j < length(e)) min(av - e[j:(j + 1)]) else NA
+    ok <- length(i) * ha >= mini * (1 - 1e-9) && isTRUE(av >= avant) && any(coeur[cel[i]]) &&
+      mean(m[i]) >= moyenne && !isTRUE(reste < second)
+    data.frame(tache = tache[cel[i[1]]], annee = annees[j], surface_ha = length(i) * ha,
+               baisse = mean(m[i]), ok = ok)
+  })
+  tab <- do.call(rbind, tab)
+  tab <- tab[tab$ok, , drop = FALSE]
+  if (!nrow(tab)) return(NULL)
+  tache[!tache %in% tab$tache] <- NA
+  r <- terra::setValues(g, tache)
+  names(r) <- "objet"
+  list(raster = r, taches = tab)
+}
+
 #' Map of forest events: species, event and date
 #'
 #' Crosses a species map with what happened to the forest: fires and
@@ -331,10 +387,18 @@ aef_nbr <- function(scene) {
 #'   without a drop although its radar dates are grouped (half of them or
 #'   more within 60 days of their median). A patch with neither is set aside:
 #'   it stays in the `zones` table, not on the map.
+#' * **Probable clear-cut** (`s2_only`): cut that neither the radar nor
+#'   SUFOSAT shows, searched in the whole forest with Sentinel-2 alone.
+#'   Without a radar patch to point at the place, more is asked: at least
+#'   0.5 ha of touching pixels that fall by 0.15 more than the forest, 0.20 on
+#'   average, a dense forest before (0.65), a core of 3 x 3 pixels, and a fall
+#'   still seen the other summer (0.04). Three summers are needed. In the last
+#'   one there is no other summer to confirm.
 #' * **Possible dieback** (`icd` needed): alert level 2 or more. It means
 #'   abnormal foliage that year, possibly drought, not dead trees.
 #'
-#' Fire goes first, then clear-cut, to be checked, and dieback.
+#' Fire goes first, then clear-cut, probable clear-cut, to be checked, and
+#' dieback.
 #'
 #' @section How the clear-cut rule was set: On 123 squares of 10 km spread over
 #'   the eleven ecological regions of France: 3 363 patches of the published
@@ -346,6 +410,11 @@ aef_nbr <- function(scene) {
 #'   images, 27 showed a clear cut, 11 a partial one and 16 none. In Dabo,
 #'   which was not used to set `drop`, 12 of the 13 cuts found by the radar
 #'   are confirmed, 6 with the previous rule.
+#'
+#'   Probable clear-cuts were judged on 48 other places of the same squares,
+#'   absent from SUFOSAT. The rule keeps 33 of them: 21 clear cuts, 7 partial
+#'   ones and 5 errors. This is a little optimistic: the mean fall of 0.20 was
+#'   chosen on these places.
 #'
 #' @section Limits: Nothing was checked in the field. The burn ratio tells that
 #'   the canopy fell, not why: on the DISFOR reference pixels, within a year
@@ -387,23 +456,29 @@ aef_nbr <- function(scene) {
 #' @param min_fire Smallest fire patch, in hectares.
 #' @param dir Optional directory where `evenements.tif`, `evenements.gpkg`,
 #'   `surfaces_ha.csv` and `zones_radar.csv` are written.
+#' @param s2_only Also search the clear-cuts that the radar misses, with
+#'   Sentinel-2 alone? A fire missing from `fires` can then be called one.
 #' @return A list: `raster` (layers `essence`, `evenement`, `date_debut`,
 #'   `date_fin`, dates as YYYYMMDD), `polygons` (sf), `areas` (hectares by
 #'   species and event), `zones` (one row per patch, with its
-#'   `source`, radar or SUFOSAT, the share covered by SUFOSAT, the mean
+#'   `source`, radar, SUFOSAT or Sentinel-2, the share covered by SUFOSAT, the mean
 #'   drop, the share of pixels that fall and the decision), `fires` (images used for each fire), `classes` (code to
 #'   species name).
 #' @seealso [aef_events_plot()], [aef_disturbances()].
 #' @export
 aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_year = NULL,
                        aoi = NULL, dnbr = c(0.10, 0.27), drop = 0.12, min_fire = 4, dir = NULL,
-                       sufosat = NULL, sufosat_min = 0.4, drop_share = c(0.25, 0.4)) {
+                       sufosat = NULL, sufosat_min = 0.4, drop_share = c(0.25, 0.4),
+                       s2_only = TRUE) {
   if (!is.numeric(dnbr) || length(dnbr) != 2L || anyNA(dnbr) || dnbr[1] <= 0 || dnbr[1] >= dnbr[2]) {
     cli::cli_abort("{.arg dnbr} must be two increasing positive numbers.")
   }
   if (!is.numeric(sufosat_min) || length(sufosat_min) != 1L || is.na(sufosat_min) ||
       sufosat_min <= 0 || sufosat_min > 1) {
     cli::cli_abort("{.arg sufosat_min} must be a number above 0, at most 1.")
+  }
+  if (!is.logical(s2_only) || length(s2_only) != 1L || is.na(s2_only)) {
+    cli::cli_abort("{.arg s2_only} must be TRUE or FALSE.")
   }
   if (!is.numeric(drop) || length(drop) != 1L || is.na(drop) || drop <= 0) {
     cli::cli_abort("{.arg drop} must be a positive number.")
@@ -614,6 +689,37 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
       rownames(zones) <- NULL
     }
   }
+  # Coupes que ni le radar ni SUFOSAT ne montrent
+  if (s2_only) {
+    libre <- terra::setValues(g, ifelse(foret & !net & !leger, 1, NA))
+    s2 <- .coupes_s2(scenes, libre)
+    if (!is.null(s2)) {
+      tache <- .sur_grille(s2$raster, g)
+      tache[!foret | net | leger] <- NA
+      s <- .series_zones(scenes, s2$raster, temoin)
+      base <- max(0, zones$zone)
+      for (i in seq_len(nrow(s2$taches))) {
+        x <- s2$taches[i, ]
+        px <- which(tache == x$tache)
+        # Deja sur la carte pour moitie ou plus : rien a ajouter.
+        if (!length(px) || mean(ev[px] == 2L) >= 0.5) next
+        c0 <- .coupe_zone(s, x$tache, as.Date(sprintf("%d-07-01", x$annee)), TRUE, 0.15, c(0.25, 0.25))
+        d <- if (is.null(c0$debut)) as.Date(sprintf(c("%d-06-01", "%d-09-30"), x$annee + c(-1L, 1L)))
+          else c(c0$debut, c0$fin)
+        base <- base + 1
+        neuf <- data.frame(zone = base, surface_ha = x$surface_ha, date_radar = as.Date(NA),
+                           dates_groupees = NA_real_, source = "Sentinel-2", part_sufosat = NA_real_,
+                           baisse_nbr = x$baisse, part_baisse = 1, date_debut = d[1], date_fin = d[2],
+                           decision = "coupe probable")
+        zones <- rbind(zones, neuf[, if (is.null(zones)) names(neuf) else names(zones)])
+        px <- px[ev[px] != 2L]
+        ev[px] <- 6L
+        d1[px] <- .entier_date(d[1])
+        d2[px] <- .entier_date(d[2])
+      }
+      rownames(zones) <- NULL
+    }
+  }
   ev[leger] <- 5L
   ev[net] <- 3L
   d1[leger | net] <- d2[leger | net] <- jour_feu[leger | net]
@@ -690,7 +796,7 @@ aef_events_plot <- function(events, file, aoi = NULL, fires = NULL, title = "") 
     coul <- c(coul, "#777777")
     lab <- c(lab, "Autres")
   }
-  ordre <- intersect(c("3", "5", "2", "1", "4", "0", "9"), as.character(unique(ev)))
+  ordre <- intersect(c("3", "5", "2", "6", "1", "4", "0", "9"), as.character(unique(ev)))
   crs <- terra::crs(r)
   vers <- function(x) if (is.null(x)) NULL else terra::project(terra::vect(sf::st_geometry(sf::st_as_sf(x))), crs)
   contour <- vers(aoi)

@@ -1,5 +1,9 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- `aef_events()` cherche aussi les coupes que le radar manque, avec Sentinel-2
+  seul (`s2_only = TRUE`, `s2_seul=oui` du lanceur). Elles forment un événement à
+  part, « Coupe probable (Sentinel-2 seul) » (code 6). Sur 33 lieux de France
+  retenus et jugés sur photos : 21 coupes nettes, 7 partielles, 5 erreurs.
 - Coupes rases de `aef_events()` : nouvelle règle, réglée sur 123 carrés de 10 km
   dans toute la France. Elle compte les pixels de la zone dont le NBR d'été
   baisse de `drop` (0,12) de plus que la forêt voisine, au lieu de moyenner la
