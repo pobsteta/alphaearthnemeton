@@ -1,5 +1,14 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- Coupes rases de `aef_events()` : nouvelle règle, réglée sur 123 carrés de 10 km
+  dans toute la France. Elle compte les pixels de la zone dont le NBR d'été
+  baisse de `drop` (0,12) de plus que la forêt voisine, au lieu de moyenner la
+  zone (0,20). `drop_share` (25 %, ou 40 % si les dates du radar sont
+  dispersées) fixe la part exigée. Elle retient 89 % des taches de SUFOSAT au
+  lieu de 33 %, et 4,5 % des forêts intactes au lieu de 0,2 %. À Dabo, 12 coupes
+  sur 13 au lieu de 6, sans `sufosat=`. Sous la moitié de la zone, seuls les
+  pixels en baisse sont marqués. Une date de fin de coupe n'est plus prise en
+  mai ni en octobre. La table `zones` gagne `part_baisse`.
 - `aef_events()` accepte la carte SUFOSAT publiée (`sufosat=`, aussi dans le
   lanceur) : elle confirme une zone radar qu'elle couvre à 40 % ou plus
   (`sufosat_min`), et ses taches seules comptent si Sentinel-2 montre une baisse.

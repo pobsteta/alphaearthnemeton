@@ -126,17 +126,36 @@ qui l'encadrent. Chaque source a son rôle :
 Essai sur Couchey et Marsannay-la-Côte (Côte-d'Or, 1 320 ha de forêt), avec le
 feu du 29 juillet 2026 : 81 ha de feu net en forêt et 31 ha de feu léger
 probable, pour 90 ha brûlés et 150 ha parcourus selon la préfecture. Sur 19
-zones du radar, 2 sont le feu, 3 des coupes rases confirmées par Sentinel-2,
-10 sont écartées et 4 restent à vérifier, hors des images Sentinel-2.
+zones du radar, 2 sont le feu, 7 des coupes rases confirmées par Sentinel-2,
+6 sont écartées et 4 restent à vérifier, hors des images Sentinel-2.
 
-Essai sur Dabo (Moselle, 4 860 ha, massif vosgien à petites coupes), avec les
-mêmes seuils, jugé sur les images SPOT annuelles de l'IGN de 2018 à 2025
-(41 lieux, sans connaître la source) : sans SUFOSAT, 6 coupes rases sur 14
-sont trouvées, parce que la moyenne par zone cache une coupe qui n'en occupe
-qu'une partie. Les 14 zones écartées tirées au hasard étaient bien de fausses
-alertes. Avec `sufosat=`, 13 coupes sur 14 sont trouvées, sans fausse alerte de
-plus sur ces lieux ; son seuil (40 % de la zone) a été choisi sur eux. À Couchey
-et à Marsannay, rien ne change.
+**Règle des coupes rases.** Une zone du radar est une coupe quand assez de ses
+pixels perdent au moins 0,12 de NBR d'été de plus que la forêt voisine la même
+année : 25 % des pixels à un an près de la date du radar, ou 40 % sur toutes les
+années quand les dates du radar sont dispersées. Elle a été réglée sur 123 carrés
+de 10 km répartis dans les 11 grandes régions écologiques, avec 3 363 taches de
+SUFOSAT et 4 005 forêts intactes de même forme :
+
+| Règle | Taches SUFOSAT retenues | Forêts intactes retenues |
+|---|---|---|
+| Moyenne de la zone, baisse de 0,20 (avant) | 33 % | 0,2 % |
+| Part des pixels, comparée à la forêt voisine | 89 % | 4,5 % |
+
+SUFOSAT n'est pas la vérité : sur 54 de ses taches jugées sur les images SPOT, 27
+montrent une coupe nette, 11 une coupe partielle et 16 rien.
+
+Contrôle sur les points de référence européens DISFOR (doi:10.57967/hf/7983), à un
+an près et sans la comparaison à la forêt voisine, car ce sont des pixels isolés :
+96 % des 191 coupes rases et 91 % des 517 coupes sanitaires sont retrouvées, avec
+7 % des 1 186 forêts intactes (2 % des 201 situées en France ou à ses bords). Mais
+64 % des 88 éclaircies et 88 % des 120 dépérissements passent aussi : le NBR dit
+que le couvert a baissé, pas pourquoi.
+
+Contrôle sur Dabo (Moselle, 4 860 ha, massif vosgien à petites coupes), jugé sur
+les images SPOT annuelles de l'IGN : 12 des 13 coupes signalées par le radar sont
+confirmées, contre 6 avec l'ancienne règle, et aucune des 14 zones écartées tirées
+au hasard. Deux zones sans coupe visible, choisies parce que proches du seuil,
+sont prises à tort.
 
 À savoir avant de s'en servir :
 
@@ -144,8 +163,9 @@ et à Marsannay, rien ne change.
   CC BY-NC 4.0 : une carte faite avec `sufosat=` ne peut pas servir à un usage
   commercial. Elle lit le même radar que `nemetonsar` : c'est une deuxième
   méthode, pas une observation indépendante ;
-- les seuils ont été choisis sur ces deux communes et rien n'a été vérifié sur
-  le terrain ;
+- rien n'a été vérifié sur le terrain. Une forte éclaircie ou un dépérissement
+  peut passer pour une coupe rase, et les fausses alertes sont plus fréquentes
+  dans les Alpes (14 %), en Corse (10 %) et dans l'Ouest (9 %) ;
 - le radar seul ne suffit pas, et des dates radar dispersées ne prouvent pas
   une fausse alerte : deux des trois coupes confirmées en ont ;
 - une coupe partielle n'est pas vue, ni un feu au sol sous un couvert intact ;

@@ -13,11 +13,12 @@ aef_events(
   icd_year = NULL,
   aoi = NULL,
   dnbr = c(0.1, 0.27),
-  drop = 0.2,
+  drop = 0.12,
   min_fire = 4,
   dir = NULL,
   sufosat = NULL,
-  sufosat_min = 0.4
+  sufosat_min = 0.4,
+  drop_share = c(0.25, 0.4)
 )
 }
 \arguments{
@@ -42,7 +43,8 @@ SpatRaster with the layers \code{niveau} and \code{mois_alerte}.}
 
 \item{dnbr}{Drops of the burn ratio for a light and a clear fire.}
 
-\item{drop}{Drop of the summer burn ratio that confirms a clear-cut.}
+\item{drop}{Drop of the summer burn ratio, beyond that of the surrounding
+forest, for a pixel to count as cut.}
 
 \item{min_fire}{Smallest fire patch, in hectares.}
 
@@ -55,12 +57,16 @@ path or SpatRaster, for example from
 
 \item{sufosat_min}{Share of a radar patch that \code{sufosat} must cover to
 confirm it.}
+
+\item{drop_share}{Share of such pixels that confirms a clear-cut: when the
+radar dates of the patch are grouped, then when they are scattered.}
 }
 \value{
 A list: \code{raster} (layers \code{essence}, \code{evenement}, \code{date_debut},
 \code{date_fin}, dates as YYYYMMDD), \code{polygons} (sf), \code{areas} (hectares by
 species and event), \code{zones} (one row per patch, with its
-\code{source}, radar or SUFOSAT, the share covered by SUFOSAT and the decision), \code{fires} (images used for each fire), \code{classes} (code to
+\code{source}, radar or SUFOSAT, the share covered by SUFOSAT, the mean
+drop, the share of pixels that fall and the decision), \code{fires} (images used for each fire), \code{classes} (code to
 species name).
 }
 \description{
@@ -78,15 +84,22 @@ least 10 days after. \emph{Fire}: patch of at least \code{min_fire} hectares abo
 \code{dnbr[2]}, touching the perimeter. \emph{Probable light fire}: drop between
 the two values of \code{dnbr}, inside the perimeter or a radar patch of the
 fire. The date is that of \code{fires}.
-\item \strong{Clear-cut} (\code{radar} needed): radar patch whose summer burn ratio
-falls by at least \code{drop} (mean of up to two summers on each side) and
-that is not a fire. The dates are the last image with the canopy still
-there and the first one without: Sentinel-2 dates, not the radar's.
+\item \strong{Clear-cut} (\code{radar} needed): radar patch, not a fire, where enough
+pixels lose burn ratio. A pixel counts when its summer value falls by at
+least \code{drop} more than the surrounding forest did that year: mean of up
+to two summers before, against the lower of the two that follow. When
+the radar dates of the patch are grouped, the share of such pixels must
+reach \code{drop_share[1]}, within a year of their median. When they are
+scattered, their median does not give the year: all years are searched
+and the share must reach \code{drop_share[2]}. Below half of the patch, only
+the pixels that fall are marked. The dates are the last image with the
+canopy still there and the first one without: Sentinel-2 dates, not the
+radar's.
 With \code{sufosat}, a radar patch is also a clear-cut when the published map
 covers at least \code{sufosat_min} of it: only the pixels of that map are then
 marked. A patch of the published map alone (0.1 ha or more) is a
-clear-cut if its burn ratio falls by \code{drop}. Without that fall, the date
-is the one of SUFOSAT.
+clear-cut if its burn ratio falls by the same rule. Without that fall,
+the date is the one of SUFOSAT.
 \item \strong{To be checked}: radar patch that Sentinel-2 does not cover, or
 without a drop although its radar dates are grouped (half of them or
 more within 60 days of their median). A patch with neither is set aside:
@@ -98,18 +111,30 @@ abnormal foliage that year, possibly drought, not dead trees.
 Fire goes first, then clear-cut, to be checked, and dieback.
 }
 
-\section{Limits}{
- The defaults were set on two municipalities of Côte-d'Or
-(19 radar patches, 3 confirmed cuts, one fire of 90 ha) and nothing was
-checked in the field. Spread radar dates do not mean a false alarm: two
-of the three confirmed cuts had them. Partial cuts are missed. The burn
-ratio does not see a ground fire that spared the crowns.
+\section{How the clear-cut rule was set}{
+ On 123 squares of 10 km spread over
+the eleven ecological regions of France: 3 363 patches of the published
+SUFOSAT map (2019-2024) against 4 005 patches of the same shape laid at
+random in forest that SUFOSAT leaves untouched. The default rule keeps
+89 \% of the former and 4.5 \% of the latter; some of the latter are real
+cuts. The previous rule (mean over the patch, 0.20) kept 33 \% and 0.2 \%.
+SUFOSAT is not the truth: on 54 of its patches judged on yearly SPOT
+images, 27 showed a clear cut, 11 a partial one and 16 none. In Dabo,
+which was not used to set \code{drop}, 12 of the 13 cuts found by the radar
+are confirmed, 6 with the previous rule.
+}
 
-In Dabo (Vosges, 4 860 ha of small cuts), without \code{sufosat}, 6 of the 14
-cuts seen on yearly SPOT images were found: the mean over a patch hides a
-cut that fills only part of it. \code{sufosat_min} was chosen on these same
-places. SUFOSAT reads the same radar as \code{radar}: it is a second method,
-not an independent observation.
+\section{Limits}{
+ Nothing was checked in the field. The burn ratio tells that
+the canopy fell, not why: on the DISFOR reference pixels, within a year
+of the event and without the comparison to the forest around, 96 \% of the
+clear-cuts pass, but also 64 \% of the thinnings, 88 \% of the insect
+diebacks and 7 \% of the undisturbed pixels. False alarms are more frequent in the Alps (14 \%), Corsica (10 \%) and the west
+(9 \%). The rule
+was set on Sen2Cor images; Dabo is the check on THEIA ones. The burn
+ratio does not see a ground fire that spared the crowns. \code{sufosat_min}
+was chosen on Dabo alone. SUFOSAT reads the same radar as \code{radar}: it is
+a second method, not an independent observation.
 }
 
 \section{Licence}{

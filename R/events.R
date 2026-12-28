@@ -103,35 +103,83 @@ aef_nbr <- function(scene) {
   terra::extract(r, terra::project(v, terra::crs(r)), ID = FALSE)[, 1]
 }
 
-# Coupe visible dans la serie : plus forte baisse entre deux etes (moyenne
-# d'au plus deux etes de chaque cote), puis les deux images qui l'encadrent.
-# NULL si la baisse n'atteint pas `drop`.
-.coupe_nbr <- function(dates, nbr, drop = 0.20) {
-  ok <- !is.na(nbr)
-  dates <- dates[ok]
-  nbr <- nbr[ok]
-  mois <- as.integer(format(dates, "%m"))
+# NBR median de chaque ete (juin a septembre) : une ligne par pixel, une colonne
+# par annee.
+.etes <- function(dates, nbr) {
   an <- as.integer(format(dates, "%Y"))
-  ete <- mois %in% 6:9
-  if (!any(ete)) return(NULL)
-  m <- tapply(nbr[ete], an[ete], stats::median)
-  a <- as.integer(names(m))
-  if (length(a) < 2L) return(list(baisse = 0, confirmee = FALSE))
-  av <- vapply(seq_along(a)[-1], function(k) mean(m[max(1, k - 2):(k - 1)]), 0)
-  ap <- vapply(seq_along(a)[-1], function(k) mean(m[k:min(length(a), k + 1)]), 0)
-  k <- which.max(av - ap)
-  r <- list(baisse = av[k] - ap[k], confirmee = av[k] - ap[k] >= drop)
+  ete <- as.integer(format(dates, "%m")) %in% 6:9
+  a <- sort(unique(an[ete]))
+  m <- vapply(a, function(x) {
+    apply(nbr[, ete & an == x, drop = FALSE], 1, stats::median, na.rm = TRUE)
+  }, numeric(nrow(nbr)))
+  matrix(m, nrow(nbr), length(a), dimnames = list(NULL, a))
+}
+
+# Baisse a partir de chaque ete, sauf le premier : moyenne des deux etes
+# d'avant (au plus), moins le plus bas de cet ete et du suivant.
+.baisses <- function(etes) {
+  n <- ncol(etes)
+  d <- lapply(seq_len(n)[-1], function(k) {
+    av <- rowMeans(etes[, max(1, k - 2):(k - 1), drop = FALSE], na.rm = TRUE)
+    ap <- pmin(etes[, k], etes[, min(n, k + 1)], na.rm = TRUE)
+    cbind(av, ap)
+  })
+  un <- function(j) matrix(vapply(d, function(x) x[, j], numeric(nrow(etes))), nrow(etes),
+                           dimnames = list(NULL, colnames(etes)[-1]))
+  list(avant = un(1L), apres = un(2L))
+}
+
+# Baisse mediane de la foret voisine, ete par ete : un ete sec touche tout le
+# monde, une coupe non. 0 sans au moins `mini` pixels.
+.recul_foret <- function(etes, mini = 200L) {
+  b <- .baisses(etes)
+  d <- b$avant - b$apres
+  m <- apply(d, 2, stats::median, na.rm = TRUE)
+  m[colSums(!is.na(d)) < mini | is.na(m)] <- 0
+  pmax(m, 0)
+}
+
+# Coupe visible dans une zone : part de ses pixels dont le NBR d'ete baisse
+# d'au moins `drop` de plus que la foret voisine (`recul`), a un an pres de
+# `annee` ; puis les deux images qui l'encadrent, lues sur ces seuls pixels.
+# NULL si Sentinel-2 ne couvre pas la zone.
+.coupe_nbr <- function(dates, nbr, annee = NA, drop = 0.12, part = 0.25,
+                       etes = .etes(dates, nbr), recul = 0) {
+  if (!ncol(etes) || all(is.na(etes))) return(NULL)
+  rien <- list(baisse = 0, part = 0, confirmee = FALSE)
+  if (sum(colSums(!is.na(etes)) > 0) < 2L) return(rien)
+  b <- .baisses(etes)
+  a <- as.integer(colnames(b$avant))
+  d <- sweep(b$avant - b$apres, 2, rep_len(recul, length(a)))
+  p <- colMeans(d >= drop, na.rm = TRUE)
+  p[colMeans(!is.na(d)) < 0.5] <- NA
+  if (!is.na(annee)) p[abs(a - annee) > 1] <- NA
+  if (all(is.na(p))) return(NULL)
+  k <- which.max(p)
+  tombe <- !is.na(d[, k]) & d[, k] >= drop
+  r <- list(baisse = mean(d[, k], na.rm = TRUE), part = p[[k]], confirmee = p[[k]] >= part,
+            tombe = tombe)
   if (!r$confirmee) return(r)
-  bas <- ap[k] + (av[k] - ap[k]) * 0.4
-  haut <- av[k] - (av[k] - ap[k]) * 0.4
-  # Images du dernier ete d'avant au dernier ete d'apres.
-  i <- which(mois %in% 5:10 & an >= a[k] & an <= a[min(length(a), k + 2)])
+  av <- mean(b$avant[tombe, k])
+  ap <- mean(b$apres[tombe, k])
+  x <- nbr[tombe, , drop = FALSE]
+  s <- colMeans(x, na.rm = TRUE)
+  s[colMeans(is.na(x)) >= 0.5] <- NA
+  # Images du dernier ete d'avant a l'ete le plus bas : ensuite, ca repousse.
+  an <- as.integer(format(dates, "%Y"))
+  mois <- as.integer(format(dates, "%m"))
+  toutes <- as.integer(colnames(etes))
+  j <- match(a[k], toutes)
+  apres <- j:min(length(toutes), j + 1L)
+  bas <- toutes[apres[which.min(colMeans(etes[tombe, apres, drop = FALSE], na.rm = TRUE))]]
+  i <- which(!is.na(s) & mois %in% 5:10 & an >= toutes[j - 1L] & (an < bas | (an == bas & mois <= 9)))
   i <- i[order(dates[i])]
   # Une coupe en plusieurs fois est datee de la derniere image encore verte.
-  intact <- i[nbr[i] >= haut]
+  intact <- i[s[i] >= av - (av - ap) * 0.4]
   if (!length(intact)) return(r)
   debut <- max(dates[intact])
-  nu <- i[dates[i] > debut & nbr[i] <= bas]
+  # En mai et en octobre, un feuillu sans feuilles ressemble a une coupe.
+  nu <- i[dates[i] > debut & mois[i] %in% 6:9 & s[i] <= ap + (av - ap) * 0.4]
   if (!length(nu)) return(r)
   r$debut <- debut
   r$fin <- min(dates[nu])
@@ -195,29 +243,58 @@ aef_nbr <- function(scene) {
   }))
 }
 
-# NBR moyen de chaque zone a chaque date de mai a octobre (NA si moins de la
-# moitie de la zone est claire).
-.series_zones <- function(scenes, radar, ids) {
+# NBR de mai a octobre des pixels Sentinel-2 de chaque zone, et baisse d'ete de
+# la foret `temoin` (raster : 1 = foret hors zone). `maille` : ligne de `nbr`
+# de chaque pixel radar `cel`.
+.series_zones <- function(scenes, radar, temoin, max_temoin = 5000L) {
   k <- which(as.integer(format(scenes$date, "%m")) %in% 5:10)
-  V <- matrix(NA_real_, length(ids), length(k))
+  z <- .valeurs(radar[["objet"]])
+  cel <- which(!is.na(z))
+  nbr <- tem <- matrix(NA_real_, 0L, length(k))
+  maille <- integer(length(cel))
   ref <- NULL
+  mailles <- function(r, i, n) terra::cellFromXY(n, terra::crds(terra::project(
+    terra::vect(terra::xyFromCell(r, i), crs = terra::crs(r)), terra::crs(n))))
   for (j in seq_along(k)) {
     n <- aef_nbr(scenes$dossier[k[j]])
+    if (is.null(ref)) {
+      # Chaque pixel radar prend la maille Sentinel-2 qui le contient.
+      grille <- terra::rast(n)
+      cs <- mailles(radar, cel, grille)
+      u <- unique(cs[!is.na(cs)])
+      maille <- match(cs, u)
+      t <- unique(mailles(temoin, which(!is.na(.valeurs(temoin))), grille))
+      t <- setdiff(t[!is.na(t)], u)
+      if (length(t) > max_temoin) t <- t[round(seq(1, length(t), length.out = max_temoin))]
+      nbr <- matrix(NA_real_, length(u), length(k))
+      tem <- matrix(NA_real_, length(t), length(k))
+    }
     if (is.null(ref) || !terra::compareGeom(n, ref, stopOnError = FALSE)) {
       ref <- terra::rast(n)
-      # Chaque pixel radar prend le NBR de la maille Sentinel-2 qui le contient.
-      cel <- which(!is.na(.valeurs(radar[["objet"]])))
-      xy <- terra::project(terra::vect(terra::xyFromCell(radar, cel), crs = terra::crs(radar)),
-                           terra::crs(ref))
-      cs <- terra::cellFromXY(ref, terra::crds(xy))
-      g <- factor(.valeurs(radar[["objet"]])[cel], levels = ids)
+      iu <- if (length(u)) mailles(grille, u, ref) else integer()
+      it <- if (length(t)) mailles(grille, t, ref) else integer()
     }
-    v <- .valeurs(n)[cs]
-    m <- tapply(v, g, mean, na.rm = TRUE)
-    m[tapply(is.na(v), g, mean) >= 0.5] <- NA
-    V[, j] <- m
+    v <- .valeurs(n)
+    nbr[, j] <- v[iu]
+    tem[, j] <- v[it]
   }
-  list(dates = scenes$date[k], nbr = V)
+  dates <- scenes$date[k]
+  list(dates = dates, nbr = nbr, etes = .etes(dates, nbr), recul = .recul_foret(.etes(dates, tem)),
+       zone = z[cel], maille = maille, cel = cel)
+}
+
+# Regle appliquee a une zone. Dates radar groupees : a un an pres, `part[1]`.
+# Dispersees, leur mediane ne dit pas l'annee : toutes, mais `part[2]`.
+# `px` : pixels radar ou le NBR baisse.
+.coupe_zone <- function(s, zone, date, groupe, drop, part) {
+  annee <- if (isTRUE(groupe)) as.integer(format(date, "%Y")) else NA
+  part <- if (isTRUE(groupe)) part[1] else part[2]
+  i <- which(s$zone == zone)
+  m <- s$maille[i]
+  r <- .coupe_nbr(s$dates, s$nbr[m, , drop = FALSE], annee, drop, part,
+                  etes = s$etes[m, , drop = FALSE], recul = s$recul)
+  if (!is.null(r)) r$px <- s$cel[i][which(r$tombe)]
+  r
 }
 
 #' Map of forest events: species, event and date
@@ -234,15 +311,22 @@ aef_nbr <- function(scene) {
 #'   `dnbr[2]`, touching the perimeter. *Probable light fire*: drop between
 #'   the two values of `dnbr`, inside the perimeter or a radar patch of the
 #'   fire. The date is that of `fires`.
-#' * **Clear-cut** (`radar` needed): radar patch whose summer burn ratio
-#'   falls by at least `drop` (mean of up to two summers on each side) and
-#'   that is not a fire. The dates are the last image with the canopy still
-#'   there and the first one without: Sentinel-2 dates, not the radar's.
+#' * **Clear-cut** (`radar` needed): radar patch, not a fire, where enough
+#'   pixels lose burn ratio. A pixel counts when its summer value falls by at
+#'   least `drop` more than the surrounding forest did that year: mean of up
+#'   to two summers before, against the lower of the two that follow. When
+#'   the radar dates of the patch are grouped, the share of such pixels must
+#'   reach `drop_share[1]`, within a year of their median. When they are
+#'   scattered, their median does not give the year: all years are searched
+#'   and the share must reach `drop_share[2]`. Below half of the patch, only
+#'   the pixels that fall are marked. The dates are the last image with the
+#'   canopy still there and the first one without: Sentinel-2 dates, not the
+#'   radar's.
 #'   With `sufosat`, a radar patch is also a clear-cut when the published map
 #'   covers at least `sufosat_min` of it: only the pixels of that map are then
 #'   marked. A patch of the published map alone (0.1 ha or more) is a
-#'   clear-cut if its burn ratio falls by `drop`. Without that fall, the date
-#'   is the one of SUFOSAT.
+#'   clear-cut if its burn ratio falls by the same rule. Without that fall,
+#'   the date is the one of SUFOSAT.
 #' * **To be checked**: radar patch that Sentinel-2 does not cover, or
 #'   without a drop although its radar dates are grouped (half of them or
 #'   more within 60 days of their median). A patch with neither is set aside:
@@ -252,17 +336,27 @@ aef_nbr <- function(scene) {
 #'
 #' Fire goes first, then clear-cut, to be checked, and dieback.
 #'
-#' @section Limits: The defaults were set on two municipalities of Côte-d'Or
-#'   (19 radar patches, 3 confirmed cuts, one fire of 90 ha) and nothing was
-#'   checked in the field. Spread radar dates do not mean a false alarm: two
-#'   of the three confirmed cuts had them. Partial cuts are missed. The burn
-#'   ratio does not see a ground fire that spared the crowns.
+#' @section How the clear-cut rule was set: On 123 squares of 10 km spread over
+#'   the eleven ecological regions of France: 3 363 patches of the published
+#'   SUFOSAT map (2019-2024) against 4 005 patches of the same shape laid at
+#'   random in forest that SUFOSAT leaves untouched. The default rule keeps
+#'   89 % of the former and 4.5 % of the latter; some of the latter are real
+#'   cuts. The previous rule (mean over the patch, 0.20) kept 33 % and 0.2 %.
+#'   SUFOSAT is not the truth: on 54 of its patches judged on yearly SPOT
+#'   images, 27 showed a clear cut, 11 a partial one and 16 none. In Dabo,
+#'   which was not used to set `drop`, 12 of the 13 cuts found by the radar
+#'   are confirmed, 6 with the previous rule.
 #'
-#'   In Dabo (Vosges, 4 860 ha of small cuts), without `sufosat`, 6 of the 14
-#'   cuts seen on yearly SPOT images were found: the mean over a patch hides a
-#'   cut that fills only part of it. `sufosat_min` was chosen on these same
-#'   places. SUFOSAT reads the same radar as `radar`: it is a second method,
-#'   not an independent observation.
+#' @section Limits: Nothing was checked in the field. The burn ratio tells that
+#'   the canopy fell, not why: on the DISFOR reference pixels, within a year
+#'   of the event and without the comparison to the forest around, 96 % of the
+#'   clear-cuts pass, but also 64 % of the thinnings, 88 % of the insect
+#'   diebacks and 7 % of the undisturbed pixels. False alarms are more frequent in the Alps (14 %), Corsica (10 %) and the west
+#'   (9 %). The rule
+#'   was set on Sen2Cor images; Dabo is the check on THEIA ones. The burn
+#'   ratio does not see a ground fire that spared the crowns. `sufosat_min`
+#'   was chosen on Dabo alone. SUFOSAT reads the same radar as `radar`: it is
+#'   a second method, not an independent observation.
 #'
 #' @section Licence: The published SUFOSAT map (CESBIO, THEIA,
 #'   \doi{10.71961/M18T-KB92}) is CC BY-NC 4.0: cite it, and do not use
@@ -286,26 +380,37 @@ aef_nbr <- function(scene) {
 #' @param icd_year Year of `icd`. Default: read in the file name.
 #' @param aoi Optional area; the map is masked to it.
 #' @param dnbr Drops of the burn ratio for a light and a clear fire.
-#' @param drop Drop of the summer burn ratio that confirms a clear-cut.
+#' @param drop Drop of the summer burn ratio, beyond that of the surrounding
+#'   forest, for a pixel to count as cut.
+#' @param drop_share Share of such pixels that confirms a clear-cut: when the
+#'   radar dates of the patch are grouped, then when they are scattered.
 #' @param min_fire Smallest fire patch, in hectares.
 #' @param dir Optional directory where `evenements.tif`, `evenements.gpkg`,
 #'   `surfaces_ha.csv` and `zones_radar.csv` are written.
 #' @return A list: `raster` (layers `essence`, `evenement`, `date_debut`,
 #'   `date_fin`, dates as YYYYMMDD), `polygons` (sf), `areas` (hectares by
 #'   species and event), `zones` (one row per patch, with its
-#'   `source`, radar or SUFOSAT, the share covered by SUFOSAT and the decision), `fires` (images used for each fire), `classes` (code to
+#'   `source`, radar or SUFOSAT, the share covered by SUFOSAT, the mean
+#'   drop, the share of pixels that fall and the decision), `fires` (images used for each fire), `classes` (code to
 #'   species name).
 #' @seealso [aef_events_plot()], [aef_disturbances()].
 #' @export
 aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_year = NULL,
-                       aoi = NULL, dnbr = c(0.10, 0.27), drop = 0.20, min_fire = 4, dir = NULL,
-                       sufosat = NULL, sufosat_min = 0.4) {
+                       aoi = NULL, dnbr = c(0.10, 0.27), drop = 0.12, min_fire = 4, dir = NULL,
+                       sufosat = NULL, sufosat_min = 0.4, drop_share = c(0.25, 0.4)) {
   if (!is.numeric(dnbr) || length(dnbr) != 2L || anyNA(dnbr) || dnbr[1] <= 0 || dnbr[1] >= dnbr[2]) {
     cli::cli_abort("{.arg dnbr} must be two increasing positive numbers.")
   }
   if (!is.numeric(sufosat_min) || length(sufosat_min) != 1L || is.na(sufosat_min) ||
       sufosat_min <= 0 || sufosat_min > 1) {
     cli::cli_abort("{.arg sufosat_min} must be a number above 0, at most 1.")
+  }
+  if (!is.numeric(drop) || length(drop) != 1L || is.na(drop) || drop <= 0) {
+    cli::cli_abort("{.arg drop} must be a positive number.")
+  }
+  if (!is.numeric(drop_share) || length(drop_share) != 2L || anyNA(drop_share) ||
+      any(drop_share <= 0 | drop_share > 1)) {
+    cli::cli_abort("{.arg drop_share} must be two numbers above 0, at most 1.")
   }
   map <- aef_read_species_map(map)
   codes <- .codes_classes(map)
@@ -391,6 +496,16 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
     leger <- leger & !net
   }
 
+  # Foret de reference : hors des zones du radar et de SUFOSAT, et hors des feux.
+  temoin <- terra::setValues(g, ifelse(foret & is.na(objet) & !net & !leger &
+                                         (if (is.null(suf)) TRUE else is.na(suf)), 1, NA))
+  # Pixels de la carte ou le NBR baisse, d'apres les cellules `px` de `r`.
+  tombe <- function(r, px) {
+    v <- rep(NA_real_, terra::ncell(r))
+    v[px] <- 1
+    !is.na(.sur_grille(terra::setValues(terra::rast(r, nlyrs = 1L), v), g))
+  }
+
   # Zones du radar
   avant <- list(ev = ev, d1 = d1, d2 = d2)
   zones <- NULL
@@ -403,17 +518,21 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
         part <- tapply(!is.na(suf), objet, mean)
         zones$part_sufosat <- as.numeric(part[as.character(zones$zone)])
       }
-      s <- .series_zones(scenes, radar, zones$zone)
+      s <- .series_zones(scenes, radar, temoin)
       zones$baisse_nbr <- NA_real_
+      zones$part_baisse <- NA_real_
       zones$date_debut <- as.Date(NA)
       zones$date_fin <- as.Date(NA)
       zones$decision <- "hors de la carte"
       sur <- unique(objet[foret])
       for (i in which(zones$zone %in% sur)) {
         z <- zones$zone[i]
-        c0 <- if (z %in% zones_feu) NULL else .coupe_nbr(s$dates, s$nbr[i, ], drop)
         groupe <- isTRUE(zones$dates_groupees[i] >= 0.5)
+        c0 <- if (z %in% zones_feu) NULL else {
+          .coupe_zone(s, z, zones$date_radar[i], groupe, drop, drop_share)
+        }
         zones$baisse_nbr[i] <- c0$baisse %||% NA_real_
+        zones$part_baisse[i] <- c0$part %||% NA_real_
         zones$decision[i] <- if (z %in% zones_feu) "feu"
           else if (isTRUE(c0$confirmee)) "coupe rase"
           else if (is.null(c0)) "\u00e0 v\u00e9rifier : hors Sentinel-2"
@@ -429,6 +548,7 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
           else if (grepl("rifier", zones$decision[i])) 4L else NA_integer_
         if (is.na(code)) next
         px <- which(foret & objet == z)
+        if (code == 2L && c0$part < 0.5) px <- px[tombe(radar, c0$px)[px]]
         ev[px] <- code
         d1[px] <- .entier_date(zones$date_debut[i])
         d2[px] <- .entier_date(zones$date_fin[i])
@@ -457,16 +577,17 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
       terra::values(u) <- cbind(unite, ifelse(is.na(unite), NA, suf))
       names(u) <- c("objet", "date")
       tab <- .zones_radar(u)
-      s <- .series_zones(scenes, u, tab$zone)
+      s <- .series_zones(scenes, u, temoin)
       for (k in seq_len(nrow(tab))) {
         z <- tab$zone[k]
-        c0 <- .coupe_nbr(s$dates, s$nbr[k, ], drop)
+        c0 <- .coupe_zone(s, z, tab$date_radar[k], tab$dates_groupees[k] >= 0.5, drop, drop_share)
         vue <- isTRUE(c0$confirmee)
         encadre <- vue && !is.null(c0$debut)
         d <- if (encadre) c(c0$debut, c0$fin) else rep(tab$date_radar[k], 2)
         if (z > base) {
           neuf <- data.frame(tab[k, ], source = "SUFOSAT", part_sufosat = 1,
-                             baisse_nbr = c0$baisse %||% NA_real_, date_debut = as.Date(NA),
+                             baisse_nbr = c0$baisse %||% NA_real_,
+                             part_baisse = c0$part %||% NA_real_, date_debut = as.Date(NA),
                              date_fin = as.Date(NA),
                              decision = if (vue) "coupe rase"
                                else if (is.null(c0)) "\u00e0 v\u00e9rifier : hors Sentinel-2"
@@ -485,6 +606,7 @@ aef_events <- function(map, s2_dir, fires = NULL, radar = NULL, icd = NULL, icd_
         zones$date_debut[l] <- d[1]
         zones$date_fin[l] <- d[2]
         px <- which(unite == z)
+        if (z > base && vue && c0$part < 0.5) px <- px[tombe(u, c0$px)[px]]
         ev[px] <- if (grepl("^coupe", zones$decision[l])) 2L else 4L
         d1[px] <- .entier_date(d[1])
         d2[px] <- .entier_date(d[2])
