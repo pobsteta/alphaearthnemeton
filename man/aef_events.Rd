@@ -18,7 +18,8 @@ aef_events(
   dir = NULL,
   sufosat = NULL,
   sufosat_min = 0.4,
-  drop_share = c(0.25, 0.4)
+  drop_share = c(0.25, 0.4),
+  s2_only = TRUE
 )
 }
 \arguments{
@@ -60,12 +61,15 @@ confirm it.}
 
 \item{drop_share}{Share of such pixels that confirms a clear-cut: when the
 radar dates of the patch are grouped, then when they are scattered.}
+
+\item{s2_only}{Also search the clear-cuts that the radar misses, with
+Sentinel-2 alone? A fire missing from \code{fires} can then be called one.}
 }
 \value{
 A list: \code{raster} (layers \code{essence}, \code{evenement}, \code{date_debut},
 \code{date_fin}, dates as YYYYMMDD), \code{polygons} (sf), \code{areas} (hectares by
 species and event), \code{zones} (one row per patch, with its
-\code{source}, radar or SUFOSAT, the share covered by SUFOSAT, the mean
+\code{source}, radar, SUFOSAT or Sentinel-2, the share covered by SUFOSAT, the mean
 drop, the share of pixels that fall and the decision), \code{fires} (images used for each fire), \code{classes} (code to
 species name).
 }
@@ -104,11 +108,19 @@ the date is the one of SUFOSAT.
 without a drop although its radar dates are grouped (half of them or
 more within 60 days of their median). A patch with neither is set aside:
 it stays in the \code{zones} table, not on the map.
+\item \strong{Probable clear-cut} (\code{s2_only}): cut that neither the radar nor
+SUFOSAT shows, searched in the whole forest with Sentinel-2 alone.
+Without a radar patch to point at the place, more is asked: at least
+0.5 ha of touching pixels that fall by 0.15 more than the forest, 0.20 on
+average, a dense forest before (0.65), a core of 3 x 3 pixels, and a fall
+still seen the other summer (0.04). Three summers are needed. In the last
+one there is no other summer to confirm.
 \item \strong{Possible dieback} (\code{icd} needed): alert level 2 or more. It means
 abnormal foliage that year, possibly drought, not dead trees.
 }
 
-Fire goes first, then clear-cut, to be checked, and dieback.
+Fire goes first, then clear-cut, probable clear-cut, to be checked, and
+dieback.
 }
 
 \section{How the clear-cut rule was set}{
@@ -122,6 +134,11 @@ SUFOSAT is not the truth: on 54 of its patches judged on yearly SPOT
 images, 27 showed a clear cut, 11 a partial one and 16 none. In Dabo,
 which was not used to set \code{drop}, 12 of the 13 cuts found by the radar
 are confirmed, 6 with the previous rule.
+
+Probable clear-cuts were judged on 48 other places of the same squares,
+absent from SUFOSAT. The rule keeps 33 of them: 21 clear cuts, 7 partial
+ones and 5 errors. This is a little optimistic: the mean fall of 0.20 was
+chosen on these places.
 }
 
 \section{Limits}{

@@ -157,6 +157,17 @@ confirmées, contre 6 avec l'ancienne règle, et aucune des 14 zones écartées 
 au hasard. Deux zones sans coupe visible, choisies parce que proches du seuil,
 sont prises à tort.
 
+**Coupes que le radar manque.** `aef_events()` parcourt aussi toute la forêt avec
+Sentinel-2 seul (`s2_only = TRUE`, `s2_seul=oui` du lanceur) et marque à part des
+« coupes probables ». Une simple baisse du NBR ne suffit pas : sur 42 lieux de
+France, 26 étaient des prairies, des landes ou des pentes sèches. Il faut donc en
+plus une forêt dense avant, 0,5 ha et un cœur de 60 m, une baisse moyenne de 0,20
+et une baisse encore visible l'autre été. Sur 48 autres lieux absents de SUFOSAT,
+la règle en garde 33 : 21 coupes nettes, 7 partielles et 5 erreurs, chiffre un peu
+optimiste car le seuil de 0,20 a été choisi sur eux. À Couchey, elle ajoute deux
+coupes visibles sur les photos (3,3 ha et 1 ha), à Marsannay aucune. Un feu absent
+de `fires` peut passer pour une coupe probable, et la dernière année est moins sûre.
+
 À savoir avant de s'en servir :
 
 - la carte SUFOSAT (CESBIO, THEIA, doi:10.71961/M18T-KB92) est sous licence
