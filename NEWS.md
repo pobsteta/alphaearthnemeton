@@ -1,5 +1,11 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- `aef_events()` accepte la carte SUFOSAT publiée (`sufosat=`, aussi dans le
+  lanceur) : elle confirme une zone radar qu'elle couvre à 40 % ou plus
+  (`sufosat_min`), et ses taches seules comptent si Sentinel-2 montre une baisse.
+  À Dabo, 13 coupes rases sur 14 sont trouvées au lieu de 6. Usage non
+  commercial (CC BY-NC 4.0). La table `zones` gagne les colonnes `source` et
+  `part_sufosat`.
 - Carte des événements : `aef_events()` croise la carte des essences avec les
   feux (EFFIS et Sentinel-2), les zones du radar Sentinel-1 (`nemetonsar`)
   confirmées ou non par Sentinel-2, et l'ICD de `nemeton` ; elle donne

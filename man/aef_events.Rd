@@ -15,7 +15,9 @@ aef_events(
   dnbr = c(0.1, 0.27),
   drop = 0.2,
   min_fire = 4,
-  dir = NULL
+  dir = NULL,
+  sufosat = NULL,
+  sufosat_min = 0.4
 )
 }
 \arguments{
@@ -46,12 +48,19 @@ SpatRaster with the layers \code{niveau} and \code{mois_alerte}.}
 
 \item{dir}{Optional directory where \code{evenements.tif}, \code{evenements.gpkg},
 \code{surfaces_ha.csv} and \code{zones_radar.csv} are written.}
+
+\item{sufosat}{Optional published SUFOSAT map: raster of the dates (YYDDD),
+path or SpatRaster, for example from
+\code{nemeton::load_theia_source("sufosat", aoi, asset = "dates")}.}
+
+\item{sufosat_min}{Share of a radar patch that \code{sufosat} must cover to
+confirm it.}
 }
 \value{
 A list: \code{raster} (layers \code{essence}, \code{evenement}, \code{date_debut},
 \code{date_fin}, dates as YYYYMMDD), \code{polygons} (sf), \code{areas} (hectares by
-species and event), \code{zones} (one row per radar patch, with the
-decision), \code{fires} (images used for each fire), \code{classes} (code to
+species and event), \code{zones} (one row per patch, with its
+\code{source}, radar or SUFOSAT, the share covered by SUFOSAT and the decision), \code{fires} (images used for each fire), \code{classes} (code to
 species name).
 }
 \description{
@@ -73,6 +82,11 @@ fire. The date is that of \code{fires}.
 falls by at least \code{drop} (mean of up to two summers on each side) and
 that is not a fire. The dates are the last image with the canopy still
 there and the first one without: Sentinel-2 dates, not the radar's.
+With \code{sufosat}, a radar patch is also a clear-cut when the published map
+covers at least \code{sufosat_min} of it: only the pixels of that map are then
+marked. A patch of the published map alone (0.1 ha or more) is a
+clear-cut if its burn ratio falls by \code{drop}. Without that fall, the date
+is the one of SUFOSAT.
 \item \strong{To be checked}: radar patch that Sentinel-2 does not cover, or
 without a drop although its radar dates are grouped (half of them or
 more within 60 days of their median). A patch with neither is set aside:
@@ -90,6 +104,18 @@ Fire goes first, then clear-cut, to be checked, and dieback.
 checked in the field. Spread radar dates do not mean a false alarm: two
 of the three confirmed cuts had them. Partial cuts are missed. The burn
 ratio does not see a ground fire that spared the crowns.
+
+In Dabo (Vosges, 4 860 ha of small cuts), without \code{sufosat}, 6 of the 14
+cuts seen on yearly SPOT images were found: the mean over a patch hides a
+cut that fills only part of it. \code{sufosat_min} was chosen on these same
+places. SUFOSAT reads the same radar as \code{radar}: it is a second method,
+not an independent observation.
+}
+
+\section{Licence}{
+ The published SUFOSAT map (CESBIO, THEIA,
+\doi{10.71961/M18T-KB92}) is CC BY-NC 4.0: cite it, and do not use
+commercially a map made with \code{sufosat}.
 }
 
 \seealso{
