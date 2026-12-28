@@ -9,6 +9,8 @@
 #   Rscript essences_alphaearth.R terrain zone=ma_foret.gpkg annee=2024 placettes=60
 #   Rscript essences_alphaearth.R zone centre=4.957,47.268 rayon_km=3 nom=couchey
 #   Rscript essences_alphaearth.R perturbations zone=couchey.gpkg annees=2024,2025
+#   Rscript essences_alphaearth.R evenements zone=couchey.gpkg annee=2024 \
+#     s2=.../sentinel2_theia radar=.../coupes icd=.../annuel/2026.tif
 #
 # Etapes :
 #   carte          etiquettes : jeu BD Foret V2 national (source=national, defaut,
@@ -48,6 +50,12 @@
 #                  dans les UGF si ugf= est donne ; livrables/terrain/
 #   zone           ecrit un carre autour d'un point (<nom>.gpkg)
 #   perturbations  coupes rases et feux d'une annee a l'autre, rapport PDF
+#   evenements     essence, evenement et date par pixel (apres l'etape carte) :
+#                  s2= dossier de scenes Sentinel-2 (cache de nemeton, B8A, B12,
+#                  SCL) ; radar= sortie de nemetonsar_detecter() ; icd= annee de
+#                  l'ICD de nemeton (annuel/<annee>.tif). Feux : EFFIS et feux=.
+#                  Sans radar= pas de coupe rase, sans icd= pas de deperissement.
+#                  livrables/evenements/
 # Les resultats vont dans travail= (defaut : ./essences_aef).
 
 library(alphaearthnemeton)
@@ -66,8 +74,9 @@ args <- list(travail = "essences_aef", zone = "", annee = "2024", source = "nati
              centre = "", nom = "zone", annees = "", seuil = "z", z = "5",
              surface_min_perturbation_ha = "0.5", feux = "", coupes = "", bdiff = "oui",
              max_fiches = "30", placettes = "60", confiance = "50,80", min_strate = "2",
-             espacement_m = "100", graine = "1")
-etapes <- c("carte", "fiches", "terrain", "zone", "perturbations")
+             espacement_m = "100", graine = "1",
+             s2 = "", radar = "", icd = "")
+etapes <- c("carte", "fiches", "terrain", "zone", "perturbations", "evenements")
 if (is.na(etape) || !etape %in% etapes) {
   stop("Premiere valeur attendue : une etape parmi ", paste(etapes, collapse = ", "), ".")
 }
@@ -296,6 +305,25 @@ if (etape == "fiches") {
                  units = if (nzchar(args$ugf)) args$ugf else args$zone,
                  column = if (nzchar(args$colonne_ugf)) args$colonne_ugf else NULL,
                  ign = oui(args$ign), separate = oui(args$separees), zone_name = nom_zone)
+}
+
+if (etape == "evenements") {
+  if (!nzchar(args$s2)) stop("s2= : dossier des scenes Sentinel-2 attendu.")
+  zone <- lire_zone()
+  prod <- livrables()
+  colonnes <- function(x) sf::st_sf(debut = as.character(x$debut), geometry = sf::st_transform(sf::st_geometry(x), 2154))
+  feux <- tryCatch(colonnes(effis_fires(zone)), error = function(e) {
+    message("EFFIS indisponible, aucun feu d'EFFIS sur la carte : ", conditionMessage(e))
+    NULL
+  })
+  if (nzchar(args$feux)) feux <- rbind(feux, colonnes(sf::st_read(args$feux, quiet = TRUE)))
+  dossier <- file.path(prod, "evenements")
+  ev <- aef_events(file.path(prod, sprintf("essences_%s_l93.tif", annee)), args$s2, fires = feux,
+                   radar = if (nzchar(args$radar)) args$radar, icd = if (nzchar(args$icd)) args$icd,
+                   aoi = zone, dir = dossier)
+  aef_events_plot(ev, file.path(dossier, "evenements.png"), aoi = zone, fires = feux, title = nom_zone)
+  print(ev$areas)
+  if (!is.null(ev$zones)) print(ev$zones)
 }
 
 if (etape == "perturbations") {
