@@ -147,3 +147,56 @@ test_that("a radar patch outside Sentinel-2 stays to be checked, bad input is re
     expect_error(aef_events(.carte_ess(), "s2", icd = .g20(), icd_year = 2026), "niveau")
   })
 })
+
+# Dates SUFOSAT sur la grille de 10 m ; INT4U et 0 hors coupe, comme le fichier publie.
+.sufosat_test <- function(..., fichier = "sufosat.tif") {
+  g <- terra::disagg(.g20(), 2)
+  v <- rep(0, terra::ncell(g))
+  for (x in list(...)) v[.dans(x[[1]], g)] <- x[[2]]
+  terra::writeRaster(terra::setValues(g, v), fichier, datatype = "INT4U", NAflag = 0, overwrite = TRUE)
+  fichier
+}
+
+test_that("the published SUFOSAT map confirms cuts, only where it sees them", {
+  withr::with_tempdir({
+    .scenes_test("s2")
+    # Moitie de la zone ecartee, coin de la zone a verifier, deux taches seules.
+    moitie <- sf::st_sfc(sf::st_polygon(list(rbind(c(846100, 6686800), c(846200, 6686800),
+      c(846200, 6686850), c(846100, 6686850), c(846100, 6686800)))), crs = 2154)
+    s <- .sufosat_test(list(moitie, 23150), list(.carre(846400, 6686800, 40), 23100),
+                       list(.carre(846900, 6686100, 60), 22200))
+    e0 <- aef_events(.carte_ess(), "s2", radar = .radar_test())
+    e <- aef_events(.carte_ess(), "s2", radar = .radar_test(), sufosat = s)
+    expect_equal(e0$zones$part_sufosat, rep(NA_real_, 4))
+    expect_equal(e$zones$part_sufosat[1:4], c(0, 0, 0.5, 0.16))
+    expect_equal(e$zones$decision[3], "coupe rase (SUFOSAT)")
+    expect_equal(e$zones$date_debut[3], as.Date("2023-05-30"))
+    expect_equal(e$zones$decision[4], e0$zones$decision[4])
+    # Tache seule sans baisse du NBR : ecartee, gardee dans la table.
+    k <- which(e$zones$source == "SUFOSAT" & e$zones$surface_ha > 0.3)
+    expect_equal(e$zones$decision[k], "\u00e9cart\u00e9e")
+    # Seule la moitie vue par SUFOSAT est marquee : 0,5 ha de plus.
+    ha <- function(x) sum(x$areas$surface_ha[x$areas$evenement == "Coupe rase"])
+    expect_equal(ha(e) - ha(e0), 0.5)
+    expect_equal(sum(e$areas$surface_ha), 144)
+    # Sans radar : la tache seule que Sentinel-2 confirme est une coupe datee.
+    e <- aef_events(.carte_ess(), "s2", sufosat = .sufosat_test(list(coupe_p, 24230)))
+    expect_equal(e$zones$decision, "coupe rase")
+    expect_equal(e$zones$source, "SUFOSAT")
+    expect_equal(e$zones$date_debut, as.Date("2024-07-20"))
+    expect_equal(ha(e), 1)
+  })
+})
+
+test_that("a wrong SUFOSAT input is refused", {
+  withr::with_tempdir({
+    n <- terra::ncell(.g20())
+    for (a in 2022:2023) .scene("s2", sprintf("SENTINEL2A_%d0715-104808-490_L2A_T31TFN_C", a), rep(0.6, n))
+    f <- function(...) aef_events(.carte_ess(), "s2", ...)
+    expect_error(f(sufosat = "absent.tif"), "does not exist")
+    expect_error(f(sufosat = .sufosat_test(list(coupe_p, 95))), "YYDDD")
+    expect_error(f(sufosat = terra::shift(terra::rast(.sufosat_test(list(coupe_p, 24230))), 1e5)), "cover")
+    expect_error(f(sufosat_min = 0), "sufosat_min")
+    expect_null(f(sufosat = .sufosat_test())$zones)
+  })
+})

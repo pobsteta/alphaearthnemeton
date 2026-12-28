@@ -100,7 +100,7 @@ Rscript "$S" fiches zone=.../data/parcels.gpkg annee=2024
 Rscript "$S" zone centre=4.957,47.268 rayon_km=3 nom=couchey
 Rscript "$S" perturbations zone=couchey.gpkg annees=2024,2025
 Rscript "$S" evenements zone=couchey.gpkg annee=2024 s2=.../sentinel2_theia \
-  radar=.../coupes icd=.../annuel/2026.tif
+  radar=.../coupes icd=.../annuel/2026.tif sufosat=.../dates.tif
 ```
 
 Vérifié contre les scripts Python sur les mêmes données : carte, produits et
@@ -118,6 +118,7 @@ qui l'encadrent. Chaque source a son rôle :
 | Sentinel-2 (cache de `nemeton`) | confirme et date les coupes rases, délimite les feux (chute du NBR) |
 | Sentinel-1 (`nemetonsar::nemetonsar_detecter()`) | signale les zones à contrôler |
 | ICD (`nemeton::run_icd_decoloration()`) | dépérissement possible |
+| SUFOSAT publiée (`sufosat=`, facultatif) | confirme des coupes rases en plus |
 | EFFIS (`effis_fires()`) | périmètre et date des feux |
 
 `nemeton` et `nemetonsar` ne sont pas requis : la fonction lit leurs fichiers.
@@ -128,8 +129,21 @@ probable, pour 90 ha brûlés et 150 ha parcourus selon la préfecture. Sur 19
 zones du radar, 2 sont le feu, 3 des coupes rases confirmées par Sentinel-2,
 10 sont écartées et 4 restent à vérifier, hors des images Sentinel-2.
 
+Essai sur Dabo (Moselle, 4 860 ha, massif vosgien à petites coupes), avec les
+mêmes seuils, jugé sur les images SPOT annuelles de l'IGN de 2018 à 2025
+(41 lieux, sans connaître la source) : sans SUFOSAT, 6 coupes rases sur 14
+sont trouvées, parce que la moyenne par zone cache une coupe qui n'en occupe
+qu'une partie. Les 14 zones écartées tirées au hasard étaient bien de fausses
+alertes. Avec `sufosat=`, 13 coupes sur 14 sont trouvées, sans fausse alerte de
+plus sur ces lieux ; son seuil (40 % de la zone) a été choisi sur eux. À Couchey
+et à Marsannay, rien ne change.
+
 À savoir avant de s'en servir :
 
+- la carte SUFOSAT (CESBIO, THEIA, doi:10.71961/M18T-KB92) est sous licence
+  CC BY-NC 4.0 : une carte faite avec `sufosat=` ne peut pas servir à un usage
+  commercial. Elle lit le même radar que `nemetonsar` : c'est une deuxième
+  méthode, pas une observation indépendante ;
 - les seuils ont été choisis sur ces deux communes et rien n'a été vérifié sur
   le terrain ;
 - le radar seul ne suffit pas, et des dates radar dispersées ne prouvent pas
