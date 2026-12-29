@@ -95,10 +95,18 @@ aef_model_download <- function(dir = file.path(aef_cache_dir(), "modele"), url =
   dir.create(temp, recursive = TRUE)
   ecrire(temp)
   dir.create(cible, showWarnings = FALSE, recursive = TRUE)
-  for (f in list.files(temp)) {
+  # La liste de ce qui a ete ecrit : seuls ces fichiers-la sont retires quand le
+  # calcul suivant ne les produit plus.
+  liste <- file.path(cible, ".produits")
+  anciens <- if (file.exists(liste)) readLines(liste)
+  nouveaux <- list.files(temp)
+  writeLines(union(anciens, nouveaux), liste)
+  unlink(file.path(cible, setdiff(anciens, nouveaux)), recursive = TRUE)
+  for (f in nouveaux) {
     unlink(file.path(cible, f), recursive = TRUE)
     if (!file.rename(file.path(temp, f), file.path(cible, f))) cli::cli_abort("Cannot write {.path {cible}}.")
   }
+  writeLines(nouveaux, liste)
 }
 
 .enregistrer <- function(x, f) {
@@ -223,8 +231,7 @@ aef_event_map <- function(aoi, s2_dir, dir, icd = NULL, radar = NULL, model = NU
   geo <- sf::st_as_text(zone, digits = 15)
 
   bd <- etape("bdforet", geo, function() {
-    x <- tryCatch(bdforet_fetch(zone), error = function(e) {
-      if (!grepl("returned nothing", conditionMessage(e))) stop(e)
+    x <- tryCatch(bdforet_fetch(zone), aef_bdforet_vide = function(e) {
       sf::st_sf(code_tfv = character(), geometry = sf::st_sfc(crs = 2154))
     })
     list(valeur = x, fichiers = character())
@@ -235,6 +242,9 @@ aef_event_map <- function(aoi, s2_dir, dir, icd = NULL, radar = NULL, model = NU
       # Ni foret ni erreur : une carte vide, dite comme telle.
       noter("bdforet", "lue", "sans_foret", "Aucune for\u00eat de la BD For\u00eat V2 sur l'emprise.")
       sources$code[sources$source != "bdforet"] <- "sans_objet"
+      for (d in file.path(dir, c("essences", "evenements"))) {
+        if (dir.exists(d)) .a_cote(d, function(x) NULL)
+      }
       ecrire_sources()
       return(list(events = NULL, polygons = NULL,
                   areas = data.frame(essence = character(), evenement = character(), surface_ha = numeric()),

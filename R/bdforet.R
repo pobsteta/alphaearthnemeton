@@ -53,7 +53,8 @@ bdforet_fetch <- function(aoi, buffer = 50, tile_km = 10, limit = 5000,
     if (rep$capped) cli::cli_warn("Tile {round(b)} still capped at {nrow(rep$sf)} features: possibly incomplete.")
     if (nrow(rep$sf)) objets[[length(objets) + 1L]] <- rep$sf
   }
-  if (!length(objets)) cli::cli_abort("BD For\u00eat V2 returned nothing over {.arg aoi}.")
+  if (!length(objets)) cli::cli_abort("BD For\u00eat V2 returned nothing over {.arg aoi}.",
+                                       class = "aef_bdforet_vide")
   noms <- Reduce(union, lapply(objets, names))
   objets <- lapply(objets, function(d) {
     for (n in setdiff(noms, names(d))) d[[n]] <- NA

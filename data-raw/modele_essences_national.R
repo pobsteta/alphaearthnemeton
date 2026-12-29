@@ -39,5 +39,4 @@ livre <- list(
             "BD For\u00eat V2 (IGN)", "BD For\u00eat V3 (IGN)"),
     licence = c("CC BY 4.0", "Licence Ouverte Etalab 2.0", "Licence Ouverte Etalab 2.0"),
     attribution = c(aef_info()$attribution, "IGN, BD For\u00eat V2", "IGN, BD For\u00eat V3")))
-source("data-raw/modele_finaliser.R")
-finaliser(livre, a[3])
+.finaliser_modele(livre, a[3])

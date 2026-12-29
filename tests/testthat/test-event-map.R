@@ -207,12 +207,9 @@ test_that("the model file holds no local path, and the compact forest is exact",
   expect_identical(lapply(petite$forest$feuilles, .developper), rf$forest$terminal.class.counts)
   expect_identical(.predire_foret(petite, x, lot = 3L), .predire_foret(rf, x, lot = 3L))
   expect_error(.controler_modele(list(chemin = "/home/x/y")), "local paths")
-  env <- new.env()
-  source(testthat::test_path("..", "..", "data-raw", "modele_finaliser.R"), local = env)
-  environment(env$finaliser) <- list2env(as.list(env), parent = asNamespace("alphaearthnemeton"))
   rf$call <- "/home/x/script.R"
   f <- withr::local_tempfile()
-  suppressMessages(env$finaliser(list(model = list(model = rf)), f))
+  suppressMessages(.finaliser_modele(list(model = list(model = rf)), f))
   expect_null(readRDS(f)$model$model$call)
   expect_true(any(grepl("OSO", readRDS(f)$sources$nom)))
 })
@@ -250,7 +247,7 @@ test_that("losing the neighbourhood keeps the forest mask; no forest is not an e
   expect_s3_class(masque, "sf")
   expect_equal(.code(r)[c("bdforet", "voisinage")], c(bdforet = "ok", voisinage = "panne"))
   testthat::local_mocked_bindings(bdforet_fetch = function(aoi, ...) {
-    stop("BD Foret V2 returned nothing over aoi.")
+    cli::cli_abort("vide", class = "aef_bdforet_vide")
   }, .package = "alphaearthnemeton")
   x$dir <- file.path(x$d, "lande")
   r <- .lancer(x)
@@ -329,4 +326,21 @@ test_that("a passing failure of a service is tried again", {
   })
   req <- .reessayer(httr2::request(sprintf("http://127.0.0.1:%d", port)))
   for (i in 1:2) expect_equal(httr2::resp_status(httr2::req_perform(req)), 200L)
+})
+
+test_that("an empty BD Foret answer has its own error class", {
+  testthat::local_mocked_bindings(.wfs_get = function(...) list(
+    sf = sf::st_sf(id_wfs = character(), geometry = sf::st_sfc(crs = 2154)), capped = FALSE),
+    .package = "alphaearthnemeton")
+  expect_error(suppressMessages(bdforet_fetch(.zone_t())), class = "aef_bdforet_vide")
+})
+
+test_that("files the new computation no longer writes are removed, others are kept", {
+  d <- file.path(withr::local_tempdir(), "s")
+  .a_cote(d, function(x) file.create(file.path(x, c("carte", "zones_radar.csv"))))
+  file.create(file.path(d, "a_moi"))
+  .a_cote(d, function(x) file.create(file.path(x, "carte")))
+  expect_setequal(list.files(d), c("carte", "a_moi"))
+  .a_cote(d, function(x) NULL)
+  expect_equal(list.files(d), "a_moi")
 })

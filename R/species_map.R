@@ -210,7 +210,7 @@ print.aef_species_model <- function(x, ...) {
 # Probabilites des seuls pixels utiles, lus par blocs de lignes : ni la zone
 # masquee ni les pixels hors de la foret ne sont charges en memoire. `codes` :
 # valeurs de la couche des codes V2 (ou NULL), `garde` : pixels a classer.
-.classer_pixels <- function(emb, garde, codes, fonction, lignes = 64L, paquet = 200000L) {
+.classer_pixels <- function(emb, garde, codes, fonction, lignes = 64L, paquet = 50000L) {
   nc <- terra::ncol(emb)
   classe <- confiance <- rep(NA_real_, terra::ncell(emb))
   pile <- list()
