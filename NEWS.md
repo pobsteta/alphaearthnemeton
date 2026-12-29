@@ -1,3 +1,5 @@
+# alphaearthnemeton 2026.12.1.9000 (développement)
+
 # alphaearthnemeton 2026.12.1 (2026-12-29)
 
 - `aef_event_map()` : la carte des événements d'une forêt en un appel (emprise,
