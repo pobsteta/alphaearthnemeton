@@ -196,7 +196,8 @@ r$sources  # lue, absente ou en échec, et ce que cela change
 
 Le modèle national (signatures 2020 à 2024, BD Forêt V2 et V3, réglages de la
 carte de Couchey) est téléchargé une fois par `aef_model_download()`, depuis la
-version publiée. Il lui faut `ranger` et `httr2`. Il a aussi appris sur les
+version publiée. **Il n'est pas joint à la version 2026.12.1** : la licence de la BD
+Forêt v3 des cinq départements pilotes est à confirmer par l'IGN. Il faut `ranger` et `httr2`. Il a aussi appris sur les
 points proches de la zone : un contrôle local n'est donc pas indépendant. Cette
 fonction n'utilise pas SUFOSAT.
 
