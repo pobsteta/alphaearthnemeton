@@ -182,3 +182,14 @@ test_that("the model is downloaded once, and a wrong fingerprint is refused", {
   expect_error(aef_model_download(file.path(d, "c"), "file:///nulle/part", md5 = md5), "offline")
   expect_match(.modele_urls(package_version("2026.12.0.9000"))[1], "download/v2026.12.0/essences_fr.rds")
 })
+
+test_that("predicting by lots of trees gives the same probabilities", {
+  skip_if_not_installed("ranger")
+  set.seed(2)
+  x <- as.data.frame(matrix(stats::rnorm(200 * 3), 200))
+  y <- factor(sample(c("a", "b", "c"), 200, replace = TRUE))
+  rf <- ranger::ranger(x = x, y = y, num.trees = 11, probability = TRUE, seed = 1)
+  expect_equal(.predire_foret(rf, x, lot = 4L), .predire_foret(rf, x, lot = 100L), tolerance = 1e-12)
+  expect_equal(.predire_foret(rf, x, lot = 4L), stats::predict(rf, x)$predictions,
+               tolerance = 1e-12, ignore_attr = TRUE)
+})

@@ -4,6 +4,8 @@
   scènes Sentinel-2, ICD et radar facultatifs). Elle dit pour chaque source si
   elle est lue, absente ou en échec, ne s'arrête que sans signatures, modèle ou
   Sentinel-2, ne refait pas une étape déjà faite et n'utilise pas SUFOSAT.
+- La forêt aléatoire prédit par lots de 100 arbres : même carte, et moins de
+  mémoire avec un gros modèle (7,9 Go de pointe au lieu de 10,7 sur Couchey).
 - `aef_model_download()` : modèle national des essences joint à la version
   publiée, gardé en cache, refusé si son empreinte est fausse.
 - `aef_events()` cherche aussi les coupes que le radar manque, avec Sentinel-2

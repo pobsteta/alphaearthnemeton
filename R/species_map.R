@@ -145,6 +145,28 @@ print.aef_species_model <- function(x, ...) {
   invisible(x)
 }
 
+# Foret de probabilites, par lots d'arbres : ranger recopie en C++ la foret
+# qu'on lui passe, soit plusieurs Go pour le modele national d'un seul coup. La
+# moyenne des lots, ponderee par leurs arbres, est celle de la foret entiere.
+.predire_foret <- function(rf, x, lot = 100L) {
+  predire <- function(m) {
+    p <- stats::predict(m, x)$predictions
+    matrix(p, nrow = nrow(x), dimnames = list(NULL, colnames(p)))
+  }
+  n <- rf$forest$num.trees
+  if (n <= lot) return(predire(rf))
+  total <- 0
+  for (k in split(seq_len(n), ceiling(seq_len(n) / lot))) {
+    m <- rf
+    for (v in c("child.nodeIDs", "split.varIDs", "split.values", "terminal.class.counts")) {
+      m$forest[[v]] <- rf$forest[[v]][k]
+    }
+    m$forest$num.trees <- m$num.trees <- length(k)
+    total <- total + predire(m) * length(k)
+  }
+  total / n
+}
+
 # Probabilites, une colonne par classe du modele, dans l'ordre des classes.
 # Avec des reseaux : moyenne a parts egales de la foret aleatoire et des reseaux.
 .probas <- function(model, x, networks = TRUE) {
@@ -153,8 +175,7 @@ print.aef_species_model <- function(x, ...) {
   if (!requireNamespace("ranger", quietly = TRUE)) {
     cli::cli_abort("Package {.pkg ranger} is required.")
   }
-  p <- stats::predict(model$model, x[, model$features, drop = FALSE])$predictions
-  p <- matrix(p, nrow = nrow(x), dimnames = list(NULL, colnames(p)))
+  p <- .predire_foret(model$model, x[, model$features, drop = FALSE])
   out <- matrix(0, nrow(x), length(model$classes),
                 dimnames = list(NULL, model$classes))
   out[, colnames(p)] <- p
