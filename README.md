@@ -184,6 +184,22 @@ de `fires` peut passer pour une coupe probable, et la dernière année est moins
   sécheresse peut suffire ;
 - sans `fires`, un feu vu par le radar serait classé en coupe rase.
 
+### En un seul appel
+
+```r
+r <- aef_event_map(zone, "projet/cache/layers/sentinel2_theia", "evenements",
+                   icd = NULL, radar = NULL,   # facultatifs
+                   progress = function(step, i, n, state) message(i, "/", n, " ", step, " ", state))
+r$areas    # hectares par essence et événement
+r$sources  # lue, absente ou en échec, et ce que cela change
+```
+
+Le modèle national (signatures 2020 à 2024, BD Forêt V2 et V3, réglages de la
+carte de Couchey) est téléchargé une fois par `aef_model_download()`, depuis la
+version publiée. Il lui faut `ranger` et `httr2`. Il a aussi appris sur les
+points proches de la zone : un contrôle local n'est donc pas indépendant. Cette
+fonction n'utilise pas SUFOSAT.
+
 ## Fréquence locale des essences
 
 Le modèle apprend à poids égaux par essence : ses probabilités supposent des

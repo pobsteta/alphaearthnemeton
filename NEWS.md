@@ -1,5 +1,11 @@
 # alphaearthnemeton 2026.11.1.9000 (développement)
 
+- `aef_event_map()` : la carte des événements d'une forêt en un appel (emprise,
+  scènes Sentinel-2, ICD et radar facultatifs). Elle dit pour chaque source si
+  elle est lue, absente ou en échec, ne s'arrête que sans signatures, modèle ou
+  Sentinel-2, ne refait pas une étape déjà faite et n'utilise pas SUFOSAT.
+- `aef_model_download()` : modèle national des essences joint à la version
+  publiée, gardé en cache, refusé si son empreinte est fausse.
 - `aef_events()` cherche aussi les coupes que le radar manque, avec Sentinel-2
   seul (`s2_only = TRUE`, `s2_seul=oui` du lanceur). Elles forment un événement à
   part, « Coupe probable (Sentinel-2 seul) » (code 6). Sur 33 lieux de France
