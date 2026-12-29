@@ -39,6 +39,5 @@ livre <- list(
             "BD For\u00eat V2 (IGN)", "BD For\u00eat V3 (IGN)"),
     licence = c("CC BY 4.0", "Licence Ouverte Etalab 2.0", "Licence Ouverte Etalab 2.0"),
     attribution = c(aef_info()$attribution, "IGN, BD For\u00eat V2", "IGN, BD For\u00eat V3")))
-saveRDS(livre, a[3])
-message("md5 : ", tools::md5sum(a[3]), " ; ", round(file.size(a[3]) / 1e6), " Mo")
-for (n in names(m$model$forest)) message(n, " : ", round(as.numeric(utils::object.size(m$model$forest[[n]])) / 1e6), " Mo")
+source("data-raw/modele_finaliser.R")
+finaliser(livre, a[3])

@@ -38,7 +38,7 @@
   x$code_v2 <- "FF1-00-00"
   m <- aef_species_model(x, trees = 10)
   modele <- file.path(d, "modele.rds")
-  saveRDS(list(format = 1L, date = "2026-01-01", annee = 2024L, model = m,
+  saveRDS(list(format = 2L, date = "2026-01-01", annee = 2024L, model = m,
                code_prior = aef_code_prior(x, m$classes), neutral = character(),
                sources = data.frame(nom = "essai", licence = "aucune")), modele)
   list(d = d, s2 = s2, modele = modele, index = .index(tuiles, 2023:2024),
@@ -83,12 +83,12 @@ test_that("one call gives the map, and a second one redoes nothing", {
   expect_s4_class(r$events, "SpatRaster")
   expect_gt(sum(r$areas[, ncol(r$areas)]), 0)
   expect_equal(.statut(r), c(signatures = "lue", sentinel2 = "lue", bdforet = "lue",
-                             feux = "lue", radar = "absente", icd = "absente"))
+                             voisinage = "lue", feux = "lue", radar = "absente", icd = "absente"))
   expect_true(all(nzchar(r$sources$consequence[r$sources$statut == "absente"])))
   expect_true(file.exists(file.path(x$dir, "sources.csv")))
   expect_false(any(r$steps$reprise))
-  expect_equal(vus[1:2], c("modele 1 6 debut", "modele 1 6 fait"))
-  expect_length(vus, 12)
+  expect_equal(vus[1:2], c("modele 1 7 debut", "modele 1 7 fait"))
+  expect_length(vus, 14)
   appels <- c(s$bd, s$effis)
   r2 <- .lancer(x)
   expect_true(all(r2$steps$reprise))
@@ -192,4 +192,141 @@ test_that("predicting by lots of trees gives the same probabilities", {
   expect_equal(.predire_foret(rf, x, lot = 4L), .predire_foret(rf, x, lot = 100L), tolerance = 1e-12)
   expect_equal(.predire_foret(rf, x, lot = 4L), stats::predict(rf, x)$predictions,
                tolerance = 1e-12, ignore_attr = TRUE)
+})
+
+.code <- function(r) stats::setNames(r$sources$code, r$sources$source)
+
+test_that("the model file holds no local path, and the compact forest is exact", {
+  skip_if_not_installed("ranger")
+  set.seed(3)
+  x <- as.data.frame(matrix(stats::rnorm(300 * 3), 300))
+  y <- factor(sample(c("a", "b", "c"), 300, replace = TRUE))
+  rf <- ranger::ranger(x = x, y = y, num.trees = 7, probability = TRUE, seed = 1, min.node.size = 30)
+  petite <- .compacter_foret(rf)
+  expect_null(petite$forest$terminal.class.counts)
+  expect_identical(lapply(petite$forest$feuilles, .developper), rf$forest$terminal.class.counts)
+  expect_identical(.predire_foret(petite, x, lot = 3L), .predire_foret(rf, x, lot = 3L))
+  expect_error(.controler_modele(list(chemin = "/home/x/y")), "local paths")
+  env <- new.env()
+  source(testthat::test_path("..", "..", "data-raw", "modele_finaliser.R"), local = env)
+  environment(env$finaliser) <- list2env(as.list(env), parent = asNamespace("alphaearthnemeton"))
+  rf$call <- "/home/x/script.R"
+  f <- withr::local_tempfile()
+  suppressMessages(env$finaliser(list(model = list(model = rf)), f))
+  expect_null(readRDS(f)$model$model$call)
+  expect_true(any(grepl("OSO", readRDS(f)$sources$nom)))
+})
+
+test_that("EFFIS down keeps the fires last read, with their date", {
+  skip_if_not_installed("ranger")
+  x <- .decor()
+  s <- .services()
+  r <- .lancer(x)
+  s$panne <- "effis"
+  dir.create(file.path(x$s2, "SENTINEL2A_20260901-104808-490_L2A_T31TFN_C"))
+  file.copy(list.files(list.files(x$s2, full.names = TRUE)[1], full.names = TRUE),
+            file.path(x$s2, "SENTINEL2A_20260901-104808-490_L2A_T31TFN_C"))
+  r2 <- .lancer(x)
+  expect_equal(.code(r2)[["feux"]], "anciens")
+  expect_match(r2$sources$message[r2$sources$source == "feux"], format(Sys.Date(), "%d/%m/%Y"), fixed = TRUE)
+  expect_equal(r2$areas, r$areas, ignore_attr = TRUE)
+})
+
+test_that("losing the neighbourhood keeps the forest mask; no forest is not an error", {
+  skip_if_not_installed("ranger")
+  x <- .decor()
+  .services()
+  testthat::local_mocked_bindings(bdforet_fetch = function(aoi, buffer = 50, ...) {
+    if (buffer > 1000) stop("HTTP 400")
+    .bd_t()
+  }, .package = "alphaearthnemeton")
+  vrai <- aef_predict_species
+  masque <- NULL
+  testthat::local_mocked_bindings(aef_predict_species = function(..., forest = NULL) {
+    masque <<- forest
+    vrai(..., forest = forest)
+  }, .package = "alphaearthnemeton")
+  r <- .lancer(x)
+  expect_s3_class(masque, "sf")
+  expect_equal(.code(r)[c("bdforet", "voisinage")], c(bdforet = "ok", voisinage = "panne"))
+  testthat::local_mocked_bindings(bdforet_fetch = function(aoi, ...) {
+    stop("BD Foret V2 returned nothing over aoi.")
+  }, .package = "alphaearthnemeton")
+  x$dir <- file.path(x$d, "lande")
+  r <- .lancer(x)
+  expect_null(r$events)
+  expect_equal(.code(r)[["bdforet"]], "sans_foret")
+  lande <- .bd_t()
+  lande$code_tfv <- "LA4"
+  testthat::local_mocked_bindings(bdforet_fetch = function(aoi, ...) lande, .package = "alphaearthnemeton")
+  x$dir <- file.path(x$d, "lande2")
+  expect_equal(.code(.lancer(x))[["bdforet"]], "sans_foret")
+})
+
+test_that("an interrupted step is never taken as done", {
+  skip_if_not_installed("ranger")
+  x <- .decor()
+  .services()
+  .lancer(x)
+  nouvelle <- file.path(x$s2, "SENTINEL2A_20260901-104808-490_L2A_T31TFN_C")
+  dir.create(nouvelle)
+  file.copy(list.files(list.files(x$s2, full.names = TRUE)[1], full.names = TRUE), nouvelle)
+  testthat::with_mocked_bindings(
+    expect_error(.lancer(x, progress = NULL), "coupure"),
+    aef_events = function(..., dir) {
+      writeLines("a moitie", file.path(dir, "evenements.tif"))
+      stop("coupure")
+    }, .package = "alphaearthnemeton")
+  expect_false(file.exists(file.path(x$dir, "evenements.part")))
+  unlink(nouvelle, recursive = TRUE)
+  r <- .lancer(x)
+  expect_false(r$steps$reprise[r$steps$etape == "evenements"])
+})
+
+test_that("unreadable fires, a failed drawing and a dropped radar do not stop the map", {
+  skip_if_not_installed("ranger")
+  x <- .decor()
+  .services()
+  vrai <- aef_events
+  testthat::local_mocked_bindings(
+    aef_events = function(..., fires = NULL) {
+      if (!is.null(fires)) stop("feux illisibles")
+      vrai(..., fires = NULL)
+    },
+    aef_events_plot = function(...) stop("pas de dessin"), .package = "alphaearthnemeton")
+  r <- suppressWarnings(.lancer(x))
+  expect_equal(.code(r)[["feux"]], "ecartee")
+  expect_false(file.exists(file.path(x$dir, "evenements", "evenements.png")))
+  # Ecartee : le croisement est refait au passage suivant.
+  r2 <- suppressWarnings(.lancer(x))
+  expect_false(r2$steps$reprise[r2$steps$etape == "evenements"])
+})
+
+test_that("ranger is asked for first", {
+  testthat::local_mocked_bindings(.exiger = function(paquet) stop("manque ", paquet),
+                                  .package = "alphaearthnemeton")
+  expect_error(aef_event_map(.zone_t(), "nulle", "part"), "manque ranger")
+})
+
+# Un vrai serveur local : une connexion coupee, puis 400, 429, 503, enfin 200.
+test_that("a passing failure of a service is tried again", {
+  skip_if_not_installed("httr2")
+  skip_on_os("windows")
+  withr::local_options(alphaearthnemeton.retry_wait = 0.2)
+  port <- 20000L + Sys.getpid() %% 20000L
+  ecoute <- serverSocket(port)
+  serveur <- parallel::mcparallel({
+    for (code in c(0L, 400L, 200L, 429L, 503L, 200L)) {
+      con <- socketAccept(ecoute, blocking = TRUE, open = "r+b", timeout = 30)
+      while (length(l <- readLines(con, 1L)) && nzchar(l)) NULL
+      if (code) writeLines(sprintf("HTTP/1.1 %d X\r\nContent-Length: 0\r\nConnection: close\r\n\r", code), con)
+      close(con)
+    }
+  })
+  on.exit({
+    tools::pskill(serveur$pid)
+    close(ecoute)
+  })
+  req <- .reessayer(httr2::request(sprintf("http://127.0.0.1:%d", port)))
+  for (i in 1:2) expect_equal(httr2::resp_status(httr2::req_perform(req)), 200L)
 })

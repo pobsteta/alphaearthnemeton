@@ -57,7 +57,7 @@ effis_fires <- function(aoi, buffer = 500, url = .EFFIS_URL, layer = .EFFIS_COUC
                          bbox = paste(round(as.numeric(bb), 6), collapse = ",")) |>
     httr2::req_user_agent("alphaearthnemeton (R)") |>
     httr2::req_timeout(180) |>
-    httr2::req_retry(max_tries = 3, backoff = function(i) 3 * i) |>
+    .reessayer() |>
     httr2::req_perform(path = zf)
   shp <- tryCatch({
     utils::unzip(zf, exdir = ex)

@@ -74,6 +74,15 @@ bdforet_fetch <- function(aoi, buffer = 50, tile_km = 10, limit = 5000,
                             crs = sf::st_crs(2154)))
 }
 
+# Pannes passageres (400, 429, 5xx, connexion coupee) : quelques essais
+# espaces, sans depasser cinq minutes.
+.reessayer <- function(req) {
+  httr2::req_retry(
+    req, max_tries = 4, max_seconds = 300, retry_on_failure = TRUE,
+    is_transient = function(r) httr2::resp_status(r) %in% c(400L, 429L) || httr2::resp_status(r) >= 500L,
+    backoff = function(i) getOption("alphaearthnemeton.retry_wait", 3) * i)
+}
+
 # Une requete GetFeature ; capped = reponse plafonnee par le serveur.
 .wfs_get <- function(url, layer, b, limit) {
   if (!requireNamespace("httr2", quietly = TRUE)) {
@@ -87,7 +96,7 @@ bdforet_fetch <- function(aoi, buffer = 50, tile_km = 10, limit = 5000,
     ) |>
     httr2::req_user_agent("alphaearthnemeton (R)") |>
     httr2::req_timeout(120) |>
-    httr2::req_retry(max_tries = 4, backoff = function(i) 3 * i)
+    .reessayer()
   txt <- httr2::resp_body_string(httr2::req_perform(req))
   doc <- jsonlite::fromJSON(txt, simplifyVector = FALSE)
   if (is.null(doc$features)) cli::cli_abort("WFS answer without features: {substr(txt, 1, 300)}")

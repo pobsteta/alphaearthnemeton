@@ -41,8 +41,10 @@ stops the chain; the steps already done are kept.}
 }
 \value{
 A list: \code{events} (SpatRaster), \code{polygons} (sf), \code{areas} (hectares),
-\code{sources} (\code{source}, \code{statut} among "lue", "absente", "en échec",
-\code{consequence}, \code{message}), \code{steps} (\code{etape}, \code{duree_s}, \code{reprise}),
+\code{sources} (\code{source}, \code{statut} among "lue", "absente", "en échec", a stable
+\code{code} among "ok", "non_fourni", "panne", "illisible", "ecartee", "anciens"
+(the fires last read, EFFIS being down), "sans_foret" and "sans_objet",
+\code{consequence}, a short \code{message}), \code{steps} (\code{etape}, \code{duree_s}, \code{reprise}),
 \code{model} (year, date and sources of the model) and \code{dir}.
 }
 \description{
@@ -56,6 +58,9 @@ map, except the signatures, the species model and Sentinel-2.
 Each step is kept in \code{dir}: a step already done with the same inputs is not
 run again. A source that failed is tried again. EFFIS is asked again on a
 new day or with new Sentinel-2 scenes.
+
+Over an area without forest in BD Foret V2, \code{events} and \code{polygons} are
+\code{NULL}, \code{areas} is empty and the code of "bdforet" is "sans_foret".
 
 The national model was also trained on points near the area: an accuracy
 check over the area is therefore not independent.

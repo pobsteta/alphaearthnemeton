@@ -148,23 +148,103 @@ print.aef_species_model <- function(x, ...) {
 # Foret de probabilites, par lots d'arbres : ranger recopie en C++ la foret
 # qu'on lui passe, soit plusieurs Go pour le modele national d'un seul coup. La
 # moyenne des lots, ponderee par leurs arbres, est celle de la foret entiere.
-.predire_foret <- function(rf, x, lot = 100L) {
+.predire_foret <- function(rf, x, lot = 25L) {
   predire <- function(m) {
     p <- stats::predict(m, x)$predictions
     matrix(p, nrow = nrow(x), dimnames = list(NULL, colnames(p)))
   }
+  compacte <- !is.null(rf$forest$feuilles)
   n <- rf$forest$num.trees
-  if (n <= lot) return(predire(rf))
+  if (n <= lot && !compacte) return(predire(rf))
   total <- 0
   for (k in split(seq_len(n), ceiling(seq_len(n) / lot))) {
     m <- rf
-    for (v in c("child.nodeIDs", "split.varIDs", "split.values", "terminal.class.counts")) {
-      m$forest[[v]] <- rf$forest[[v]][k]
-    }
+    for (v in c("child.nodeIDs", "split.varIDs", "split.values")) m$forest[[v]] <- rf$forest[[v]][k]
+    m$forest$terminal.class.counts <- if (compacte) {
+      lapply(rf$forest$feuilles[k], .developper)
+    } else rf$forest$terminal.class.counts[k]
+    m$forest$feuilles <- NULL
     m$forest$num.trees <- m$num.trees <- length(k)
     total <- total + predire(m) * length(k)
   }
   total / n
+}
+
+# Les effectifs des feuilles d'une foret de probabilites sont surtout des zeros
+# (1,9 Go sur 2,4 pour le modele national). Par arbre, on ne garde que les
+# valeurs non nulles ; .developper() rend la liste que ranger attend, a
+# l'identique.
+.compacter_foret <- function(rf) {
+  rf$forest$feuilles <- lapply(rf$forest$terminal.class.counts, function(t) {
+    noeud <- which(lengths(t) > 0L)
+    k <- length(t[[noeud[1]]])
+    stopifnot(k <= 255L, all(lengths(t[noeud]) == k))
+    m <- matrix(unlist(t[noeud]), nrow = k)
+    nz <- which(m != 0) - 1L
+    list(n = length(t), k = k, noeud = noeud, nb = as.raw(tabulate(nz %/% k + 1L, length(noeud))),
+         classe = as.raw(nz %% k + 1L), valeur = m[nz + 1L])
+  })
+  rf$forest$terminal.class.counts <- NULL
+  rf
+}
+
+.developper <- function(f) {
+  t <- rep(list(numeric(0)), f$n)
+  nb <- as.integer(f$nb)
+  classe <- as.integer(f$classe)
+  debut <- cumsum(nb) - nb
+  # Les feuilles pures partagent le meme vecteur : presque rien en memoire.
+  pures <- lapply(seq_len(f$k), function(i) replace(numeric(f$k), i, 1))
+  pure <- nb == 1L
+  pure[pure] <- f$valeur[debut[pure] + 1L] == 1
+  t[f$noeud[pure]] <- pures[classe[debut[pure] + 1L]]
+  for (i in which(!pure)) {
+    j <- debut[i] + seq_len(nb[i])
+    v <- numeric(f$k)
+    v[classe[j]] <- f$valeur[j]
+    t[[f$noeud[i]]] <- v
+  }
+  t
+}
+
+# Probabilites des seuls pixels utiles, lus par blocs de lignes : ni la zone
+# masquee ni les pixels hors de la foret ne sont charges en memoire. `codes` :
+# valeurs de la couche des codes V2 (ou NULL), `garde` : pixels a classer.
+.classer_pixels <- function(emb, garde, codes, fonction, lignes = 64L, paquet = 200000L) {
+  nc <- terra::ncol(emb)
+  classe <- confiance <- rep(NA_real_, terra::ncell(emb))
+  pile <- list()
+  cellules <- integer()
+  vider <- function() {
+    if (!length(cellules)) return(invisible())
+    p <- fonction(as.data.frame(do.call(rbind, pile)))
+    classe[cellules] <<- p[, "class"]
+    confiance[cellules] <<- p[, "confidence"]
+    pile <<- list()
+    cellules <<- integer()
+  }
+  terra::readStart(emb)
+  on.exit(terra::readStop(emb))
+  for (r0 in seq(1L, terra::nrow(emb), by = lignes)) {
+    n <- min(lignes, terra::nrow(emb) - r0 + 1L)
+    ici <- (r0 - 1L) * nc + seq_len(n * nc)
+    i <- which(!is.na(garde[ici]))
+    if (!length(i)) next
+    v <- terra::readValues(emb, row = r0, nrows = n, mat = TRUE)[i, , drop = FALSE]
+    colnames(v) <- names(emb)
+    if (!is.null(codes)) v <- cbind(v, code_v2_pixel = codes[ici[i]])
+    ok <- stats::complete.cases(v)
+    if (!any(ok)) next
+    pile[[length(pile) + 1L]] <- v[ok, , drop = FALSE]
+    cellules <- c(cellules, ici[i][ok])
+    if (length(cellules) >= paquet) vider()
+  }
+  vider()
+  if (all(is.na(classe))) cli::cli_abort("No valid pixel to classify over {.arg aoi}.")
+  out <- terra::rast(emb, nlyrs = 2L)
+  terra::values(out) <- cbind(classe, confiance)
+  names(out) <- c("class", "confidence")
+  out
 }
 
 # Probabilites, une colonne par classe du modele, dans l'ordre des classes.
@@ -366,26 +446,20 @@ aef_predict_species <- function(model, aoi, year, forest = NULL,
     masque <- sprintf("BD Foret V2 (IGN), excluded codes: %s",
                       if (length(exclude_codes)) paste(exclude_codes, collapse = ",") else "none")
   }
-  emb <- terra::mask(emb[[model$features]], garde)
-  if (all(is.na(terra::values(emb[[1]], mat = FALSE)))) {
-    cli::cli_abort("No valid pixel to classify over {.arg aoi}.")
-  }
-  codes <- NULL
-  if (!is.null(code_prior)) {
-    codes <- terra::mask(.raster_codes(forest, emb, code_prior), garde)
-    emb <- c(emb, codes)
-  }
-  out <- terra::predict(emb, model, na.rm = TRUE, fun = function(m, d, ...) {
-    p <- .probas(m, d)
+  emb <- emb[[model$features]]
+  codes <- if (!is.null(code_prior)) terra::mask(.raster_codes(forest, emb, code_prior), garde)
+  out <- .classer_pixels(emb, terra::values(garde, mat = FALSE),
+                         if (!is.null(codes)) terra::values(codes, mat = FALSE), function(d) {
+    p <- .probas(model, d)
     if (!is.null(code_prior)) {
-      p <- p * .poids_code(code_prior, d[["code_v2_pixel"]], m$classes)
+      p <- p * .poids_code(code_prior, d[["code_v2_pixel"]], model$classes)
       p <- p / pmax(rowSums(p), .Machine$double.eps)
     }
     p <- .ponderer(p, prior)
     cbind(class = max.col(p, "first") - 1L,
           confidence = round(100 * apply(p, 1, max)))
   })
-  names(out) <- c("class", "confidence")
+  if (!is.null(codes)) emb <- c(emb, codes)
   lid <- if (empile) .affiner_lidar(out, emb, modele, aoi, lidar_dir, workers, prior, code_prior)
   if (!is.null(lid)) out <- lid$carte
   out <- .etiqueter(out, model$classes, model$conifer[model$classes], year, masque)
